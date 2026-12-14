@@ -7,6 +7,8 @@ Git remote of the space you're in, and access follows your real GitHub permissio
 
 ![Emanci Chat](preview.png)
 
+<p align="center"><img src="assets/demo.gif" alt="Animated illustration: two people chat, a pull request card appears, CI fails then passes (sample data)" width="640"><br><sub>Illustration with sample data, not a real room.</sub></p>
+
 ## What you get
 - **A room per repo**, picked from the focused space's Git remote. *Following* switches rooms as you move between spaces; *Pinned* keeps one.
 - **Presence**: Online, Away, Busy (mutes notifications) or Offline, with GitHub avatars, profile cards and your teammates' last-seen times.

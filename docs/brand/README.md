@@ -19,6 +19,7 @@ Visual language follows [emanc.io](https://emanc.io): kraft paper, ink outlines,
 | `assets/icon-512.png`, `icon-256.png`, `icon-180.png` | Avatars, marketplace listings, Apple touch icon |
 | `assets/favicon-32.png`, `favicon-16.png` | Browser tabs |
 | `assets/mascot.png` | The Emanci magpie carrying a parcel, from emanc.io (same owner). Used in the social preview |
+| `assets/demo.gif` | Animated walkthrough (sample data) for the README and posts. Source `docs/brand/demo.html`, rebuilt by `sh docs/brand/demo.sh` |
 | `assets/social-preview.png` (1280×640) | GitHub: repo **Settings → Social preview**, link cards |
 
 `docs/brand/social-preview.html` is the source for the social image; `docs/brand/render.sh` regenerates every PNG with headless Chrome.

@@ -11,6 +11,7 @@ import { mentionQuery, rankCandidates, mentionEdit } from "./mention.js";
 import { Connection } from "./connection.js";
 import { SIZES, withDock, hasDock, DOCK_ID, DOCK_LAYOUT, SAFE_SPOT } from "./dock.js";
 import { curlGuard, isFetchableUrl, isImageId, isDeviceUri, isGithubUrl, openGithub } from "./net-safe.js";
+import { inviteTeammate, inviteOwner } from "./invite.js";
 import { SharedStore } from "./store.js";
 import { DEFAULTS, loadConfig } from "./config.js";
 import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
@@ -66,7 +67,7 @@ export default class TeamChat extends View {
     this.phase = "boot";            // boot | no_space | not_a_repo | no_remote | unsupported_host | signed_out | auth_device | auth_error | room | no_access | app_not_installed | outdated | revoked
     this.target = null; this.conn = null; this.rs = createRoomState();
     this.device = null; this.authError = null; this.installUrl = null;
-    this.lastKey = null; this.pinned = false; this.switcherOpen = false; this.note = null; this.rosterAt = 0; this.stick = true; this.unreadFrom = null; this.sidebarOpen = true;
+    this.lastKey = null; this.pinned = false; this.switcherOpen = false; this.note = null; this.rosterAt = 0; this.stick = true; this.unreadFrom = null; this.sidebarOpen = true; this.inviteCopied = false;
     this.inputFocused = false; this.lastTyping = 0; this.lastBadge = null; this.lastReadSent = 0; this.copied = false;
 
     this.draft = TextareaState.new({ placeholder: "Message…", rows: 1 });
@@ -972,6 +973,9 @@ export default class TeamChat extends View {
       .child(label(`ONLINE — ${online.length}`)).children(online.map((p) => person(p, true)))
       .when(offline.length > 0, (el) => el.child(label(`OFFLINE — ${offline.length}`)).children(offline.slice(0, 80).map((p) => person(p, false, true))))
       .child(div().flex_1())
+      .when(Boolean(inviteTeammate(this.target?.owner, this.target?.repo)), (el) => el.child(h_flex().id("tc-invite").h(28).px(12).gap(6).items_center().text_size(11).text_color(t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
+        .on_click((_e, cx) => { cx.write_to_clipboard(inviteTeammate(this.target.owner, this.target.repo)); this.inviteCopied = true; cx.notify(); })
+        .child(this.inviteCopied ? "Invite copied. Paste it anywhere." : "Invite a teammate (copy message)")))
       .child(h_flex().id("tc-gh").h(28).px(12).gap(6).items_center().text_size(11).text_color(t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
         .on_click((_e, cx) => { this.ghMode = GH_MODES[(GH_MODES.indexOf(this.ghMode) + 1) % GH_MODES.length]; this.store.setItem("chat.gh", this.ghMode); cx.notify(); })
         .child("GitHub activity:").child(div().text_color(t.accent).child(GH_LABEL[this.ghMode])));
@@ -1088,7 +1092,8 @@ export default class TeamChat extends View {
       case "auth_error": return this.centered(t, "Couldn't sign in", this.authError ?? "", [this.button(t, "tc-again", "Try again", true, (_e, cx) => this.signIn(cx))]);
       case "no_access": return this.centered(t, "No access", `You don't have access to ${this.target?.owner}/${this.target?.repo} on GitHub.`, [this.button(t, "tc-r2", "Retry", false, (_e, cx) => { this.openRoom(this.target, cx); cx.notify(); })]);
       case "app_not_installed": return this.centered(t, `Emanci Chat isn't installed on ${this.target?.owner}`, "An org admin needs to install the GitHub App before private repositories can chat.",
-        isGithubUrl(this.installUrl) ? [this.button(t, "tc-install", "Open install page", true, (_e, cx) => openGithub(cx, this.installUrl))] : []);
+        [...(isGithubUrl(this.installUrl) ? [this.button(t, "tc-install", "Open install page", true, (_e, cx) => openGithub(cx, this.installUrl))] : []),
+         ...(inviteOwner(this.target?.owner, this.installUrl) ? [this.button(t, "tc-ownernote", this.inviteCopied ? "Copied. Send it to an org owner" : "Copy a note for an org owner", false, (_e, cx) => { cx.write_to_clipboard(inviteOwner(this.target.owner, this.installUrl)); this.inviteCopied = true; cx.notify(); })] : [])]);
       case "revoked": return this.centered(t, "Access removed", "You no longer have access to this repository, so its chat was closed.");
       case "outdated": return this.centered(t, "Update Emanci Chat", "This version of the mod is too old for the server.");
       default: return null;

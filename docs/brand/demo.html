@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Emanci Chat demo frames (sample data)</title>
+<style>
+:root{--bg:#14171c;--surface:#1a1e24;--border:#2a2f37;--fg:#d7dde5;--muted:#8a929d;--dim:#5f6772;--accent:#6aa9ff;--green:#3fb950;--red:#f85149;--kraft:#D3AE7E}
+*{box-sizing:border-box;margin:0}
+body{width:960px;height:600px;overflow:hidden;background:#0d0f12;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg);padding:22px}
+.win{height:556px;background:var(--bg);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.hd{height:38px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:10px;padding:0 14px;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}.hd b{font-weight:600}.sp{flex:1}.mut{color:var(--muted)}
+.chip{border:1px solid var(--border);border-radius:5px;padding:1px 8px;font-size:12px}
+.body{flex:1;display:flex;min-height:0}.tl{flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.side{width:200px;border-left:1px solid var(--border);background:var(--surface);padding:8px 0;font-size:13px;display:flex;flex-direction:column}
+.side h6{font-size:10px;color:var(--muted);padding:8px 12px 2px;font-weight:600}
+.p{display:flex;align-items:center;gap:8px;padding:4px 12px}.av{width:20px;height:20px;border-radius:50%;flex:none}
+.m{display:flex;gap:10px}.m .av{width:28px;height:28px}.who{font-weight:600}.who i{font-style:normal;color:var(--dim);font-weight:400;font-size:11px;margin-left:8px}
+.gh{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}.gh b{color:var(--fg);font-weight:600}
+.card{margin:4px 0 0 0;display:inline-flex;gap:10px;align-items:center;border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:6px 10px;font-size:12.5px}
+.ok{color:var(--green);font-weight:600}.bad{color:var(--red);font-weight:600}
+pre{margin-top:4px;background:#0f1216;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#c9d1d9}
+.re{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--accent);background:rgba(106,169,255,.12);border-radius:10px;padding:0 7px;font-size:12px;margin-top:4px}
+.mention{color:var(--accent);background:rgba(106,169,255,.14);border-radius:3px;padding:0 2px}
+.comp{border-top:1px solid var(--border);padding:10px 14px;display:flex;gap:10px;align-items:center}
+.box{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 10px;color:var(--dim);min-height:34px;background:var(--surface)}
+.typing{font-size:12px;color:var(--muted);height:16px;padding:0 16px}
+.tag{position:absolute;right:30px;bottom:24px;font:700 11px "Courier New",monospace;letter-spacing:.1em;color:#8a6a3a;background:var(--kraft);padding:3px 9px;border-radius:3px;opacity:.9}
+.hide{display:none}
+</style></head><body>
+<div class="win">
+ <div class="hd"><span class="dot"></span><b>acme/payments-api</b><span class="sp"></span><span class="mut" id="online">2 online</span><span class="chip">● Online</span><span class="chip">Following</span></div>
+ <div class="body">
+  <div class="tl" id="tl">
+   <div class="m f0"><div class="av" style="background:#b07cc6"></div><div><span class="who">lior<i>10:41</i></span><br>Anyone looking at the flaky retry test? CI keeps failing on it.</div></div>
+   <div class="m f2"><div class="av" style="background:#4f8ad9"></div><div><span class="who">pavel<i>10:42</i></span><br><span class="mention">@lior</span> on it. Pushing a fix now.</div></div>
+   <div class="gh f3"><span style="color:var(--accent)">◆</span><span><b>pavel</b> opened a pull request</span></div>
+   <div class="f3" style="margin-top:-8px"><span class="card">⑂ #482 Retry failed webhooks <span class="ok f5">✓ 14 checks</span><span class="bad f4 nf5">✗ 1 failing</span></span></div>
+   <div class="m f6"><div class="av" style="background:#b07cc6"></div><div><span class="who">lior<i>10:47</i></span><br>Nice. This is the line that was throwing:<pre>src/net/ws.js:142
+if (attempt &gt; max) throw err;</pre></div></div>
+   <div class="m f7"><div class="av" style="background:#4f8ad9"></div><div><span class="who">pavel<i>10:48</i></span><br>Merged. Thanks for the catch! <br><span class="re">🎉 2</span> <span class="re">🚀 1</span></div></div>
+  </div>
+  <div class="side"><h6>ONLINE — <span id="n">2</span></h6>
+   <div class="p"><span class="av" style="background:#4f8ad9"></span>pavel (you)</div>
+   <div class="p"><span class="av" style="background:#b07cc6"></span>lior <span class="sp"></span><span class="mut" style="font-size:11px">fix/retry</span></div>
+   <h6>OFFLINE — 3</h6>
+   <div class="p mut"><span class="av" style="background:#58a373"></span>dana</div><div class="p mut"><span class="av" style="background:#c9884a"></span>sam</div><div class="p mut"><span class="av" style="background:#8a929d"></span>kim</div>
+   <span class="sp"></span><div class="p mut" style="font-size:11px">Invite a teammate (copy message)</div></div>
+ </div>
+ <div class="typing" id="typing"></div>
+ <div class="comp"><div class="box" id="box">Message…</div></div>
+</div>
+<div class="tag">SAMPLE DATA</div>
+<script>
+const f=+(new URLSearchParams(location.search).get("f")||7);
+document.querySelectorAll('[class*=" f"],[class^="f"]').forEach(el=>{
+  const m=[...el.classList].find(c=>/^f\d$/.test(c)); if(m&&+m.slice(1)>f) el.classList.add("hide");
+  if(el.classList.contains("nf5")&&f>=5) el.classList.add("hide");
+  if(el.classList.contains("f4")&&f>=5) el.classList.add("hide");
+});
+const box=document.getElementById("box"),ty=document.getElementById("typing");
+if(f===1) ty.textContent="pavel is typing…";
+if(f===1) {box.textContent="";}
+if(f===5) {box.textContent="/code src/net/ws.js:142"; box.style.color="var(--fg)";}
+</script></body></html>
