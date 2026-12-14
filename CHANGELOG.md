@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-14
+Server: deploy with `wrangler deploy`; run `wrangler d1 migrations apply` if you haven't applied `0002_rate_limits.sql`. Mod: restart Herdr or switch layouts once.
 - Security: the local sign-in file is now owner-only (mode 600).
 - Security: dev login (`DEV_AUTH`) also requires a request from localhost.
 - Security: downloads of images and avatars are https-only (local dev server excepted), with redirects capped and kept on https.
@@ -14,9 +15,11 @@
 - Security: the image id the server returns after an upload must be 32 hex characters before it becomes a file name; upload URLs must be https; values passed to `gh` are strictly checked.
 - Security: webhook payloads over 2 MB or not a JSON object are refused; handlers never throw on odd events.
 - Security: key rotation without signing everyone out (`JWT_SECRET_PREV`, `TOKEN_ENC_KEY_PREV`, see SELF-HOSTING.md).
-- Renamed the product label to **Emanci Chat** (the mod key stays `team-chat`, so key bindings and sign-in carry over). New icon, favicon and social preview in `assets/`.
+- Renamed the product label to **Emanci Chat** (the mod key stays `team-chat`, so key bindings and sign-in carry over). New icon, favicon, avatar icon, magpie mascot and social preview in `assets/`.
 - Docs: `docs/THREAT-MODEL.md`, `docs/RELEASING.md`, `docs/ROADMAP.md`, Dependabot.
 - Tests: abuse and load scripts (`scripts/abuse.mjs`, `scripts/load.mjs`); the whole GitHub authorization path (repo/org × owner/writer/reader/outsider/removed, no-leak parity, cache behaviour) is now covered with a fake GitHub.
+
+## Unreleased
 
 ## 1.0.0
 - Repo-scoped rooms found from the focused space's Git remote; Follow / Pin, room switcher, recent rooms.
