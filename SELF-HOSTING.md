@@ -1,102 +1,161 @@
-# Self-hosting the Team Chat server
+# Self-hosting Team Chat
 
-The Team Chat mod talks to a small server that you run yourself on Cloudflare (Workers + Durable Objects + D1).
-It fits the free plan for a small team. You, as the host, can read every message in your server's rooms, so host it for a team you
-trust and tell them.
+Team Chat has two parts: the **mod** that runs inside the Herdr App, and a small **server** that carries the messages. Nobody hosts the
+server for you by default. This guide takes you from nothing to a working team chat in about 30 minutes, with a check after every step so
+you know it worked before moving on.
 
-Plan on about 20 minutes. You need a Cloudflare account, a GitHub account that owns (or can create) a GitHub App, and Node 20+.
+## What you're deploying
 
-## 1. Get the code and create the database
+```
+ Herdr App (each teammate)                 Your Cloudflare account                      GitHub
+ ┌───────────────────────┐   HTTPS / WS    ┌──────────────────────────────┐   API   ┌──────────────┐
+ │ Team Chat mod         │ ──────────────▶ │ Worker  herdr-chat           │ ──────▶ │ your GitHub  │
+ │ (signs in, shows chat)│                 │  ├ D1 database: users, sessions│        │ App: who may │
+ └───────────────────────┘                 │  └ Durable Object per repo:   │ ◀────── │ join a room, │
+                                           │     messages, images, presence│ webhooks│ PR/CI events │
+                                           └──────────────────────────────┘         └──────────────┘
+```
 
+- **Cloudflare Worker + D1 + Durable Objects**: the server. One room (one Durable Object) per GitHub repository.
+- **A GitHub App that you own**: how people sign in and how the server checks they may enter a room. It also feeds the PR/CI activity.
+- **Your data**: everything lives in your Cloudflare account, and you, as the host, can read the rooms on your server. Tell your team.
+
+## Cost
+Cloudflare's **free plan** includes Durable Objects (SQLite-backed) with a daily allowance, which is enough to try this and for a small
+team. If you outgrow it, the Workers **Paid plan** has a monthly minimum and then pay-as-you-go rates. WebSocket traffic counts as
+Durable Object requests. Rates change, so read the [Durable Objects pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing)
+before you rely on a number, and set a billing alert in the Cloudflare dashboard if you go on the paid plan. GitHub and Herdr are free for this.
+
+## Before you start
+| You need | Check |
+|---|---|
+| A Cloudflare account | free is fine: https://dash.cloudflare.com/sign-up |
+| A GitHub account that can create a GitHub App (your user, or an org you own) | Settings → Developer settings |
+| Node.js 20 or newer | `node --version` |
+| `git` and `openssl` | `git --version && openssl version` |
+| The Herdr App with the mod installed | `herdr-app check ~/.config/herdr-app/mods/team-chat` prints "check passed" |
+
+Keep a scratch note open. You will collect: your **Worker URL**, the GitHub App's **Client ID**, **slug**, **client secret** and the **webhook secret**.
+
+## Step 1. Get the code and create the database
 ```sh
 git clone https://github.com/The-InSite/Emanci-Chat && cd Emanci-Chat/server
 npm install
-cp wrangler.example.toml wrangler.toml          # wrangler.toml is git-ignored: it holds your own ids
-npx wrangler login
-npx wrangler d1 create herdr-chat               # prints a database_id: paste it into wrangler.toml
+cp wrangler.example.toml wrangler.toml        # git-ignored: holds your own ids
+npx wrangler login                            # opens a browser to authorize wrangler
+npx wrangler d1 create herdr-chat
+```
+`d1 create` prints a `database_id`. Open `wrangler.toml` and paste it over `REPLACE-WITH-THE-ID-…`. Then create the tables:
+```sh
 npx wrangler d1 migrations apply herdr-chat --remote
 ```
+✅ You should see the migration `0001_init.sql` applied. ❌ "Couldn't find a D1 DB": the `database_id` in `wrangler.toml` is wrong.
 
-## 2. Deploy once to learn your URL
-
+## Step 2. Deploy once to get your URL
 ```sh
-npx wrangler deploy                             # prints https://herdr-chat.<your-subdomain>.workers.dev
-curl https://herdr-chat.<your-subdomain>.workers.dev/health      # → {"ok":true,"v":1}
-```
-
-(Sign-in won't work yet: the GitHub App and secrets come next.)
-
-## 3. Create the GitHub App
-
-GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**.
-
-| Field | Value |
-|---|---|
-| Name | anything unique, e.g. `acme-team-chat` (its slug goes in the install URL) |
-| Homepage URL | any page, e.g. this repository |
-| Callback URL | leave empty (not used) |
-| **Enable Device Flow** | ✅ on (this is how the mod signs people in) |
-| Expire user authorization tokens | ✅ on (the default) |
-| Webhook → Active | ✅ on |
-| Webhook URL | `https://herdr-chat.<your-subdomain>.workers.dev/webhooks/github` |
-| Webhook secret | a random string; keep it for step 4 (`openssl rand -hex 32`) |
-| Repository permissions | **Metadata**: read-only (always on) · **Pull requests**: read-only · **Checks**: read-only |
-| Organization permissions | **Members**: read-only |
-| Subscribe to events | **Member**, **Organization**, **Pull request**, **Pull request review**, **Check suite** |
-| Where can it be installed | "Only on this account" for one team; "Any account" if several orgs share the server |
-
-After creating it: note the **Client ID** and the app's slug, and **generate a client secret**.
-
-What each permission is for: *Metadata* lets the server check that someone really has access to the repo; *Members* lists org
-teammates; *Pull requests* and *Checks* power the GitHub activity feed; the webhook events also revoke a person's chat access
-when they are removed from a repo or org.
-
-## 4. Configure and deploy
-
-Edit `wrangler.toml`: set `GH_CLIENT_ID` and `GH_APP_INSTALL_URL` (`https://github.com/apps/<slug>/installations/new`).
-
-Set the secrets (each command asks you to paste the value; never put them in a file or in chat):
-
-```sh
-npx wrangler secret put GH_CLIENT_SECRET        # from the GitHub App page
-npx wrangler secret put GH_WEBHOOK_SECRET       # the webhook secret from step 3
-npx wrangler secret put JWT_SECRET              # any long random string: openssl rand -base64 48
-npx wrangler secret put TOKEN_ENC_KEY           # another one; encrypts GitHub tokens at rest
 npx wrangler deploy
-node ../scripts/prod-smoke.mjs https://herdr-chat.<your-subdomain>.workers.dev     # should end with 8/8 ok
 ```
+It prints `https://herdr-chat.<your-subdomain>.workers.dev`. Write it down, then:
+```sh
+curl https://herdr-chat.<your-subdomain>.workers.dev/health        # → {"ok":true,"v":1}
+```
+✅ That JSON means the server is running. Sign-in doesn't work yet; the GitHub App comes next.
+(To use your own domain instead, add a `routes` entry to `wrangler.toml`; see Cloudflare's custom-domain docs. Use that address everywhere below.)
 
-Never set `DEV_AUTH` on a deployed Worker: it lets anyone sign in as anyone.
+## Step 3. Create the GitHub App
+GitHub → your avatar → **Settings → Developer settings → GitHub Apps → New GitHub App** (for an org: the org's Settings → Developer settings).
 
-## 5. Install the app and point the mod at your server
+| Field | Value | Why |
+|---|---|---|
+| Name | unique, e.g. `acme-team-chat` | its slug goes in the install link |
+| Homepage URL | any page, e.g. your repo | required by GitHub, unused |
+| Callback URL | leave empty | the mod signs in with a device code, not a redirect |
+| **Enable Device Flow** | ✅ | this is the sign-in method |
+| Expire user authorization tokens | ✅ (default) | keeps tokens short-lived |
+| Webhook → Active | ✅ | |
+| Webhook URL | `https://herdr-chat.<your-subdomain>.workers.dev/webhooks/github` | removes people from chat when they lose repo access; feeds PR/CI activity |
+| Webhook secret | output of `openssl rand -hex 32` (save it) | the server rejects unsigned webhooks |
+| Repository permissions | **Metadata** read-only · **Pull requests** read-only · **Checks** read-only | verify access; GitHub activity feed |
+| Organization permissions | **Members** read-only | list org teammates |
+| Subscribe to events | **Member**, **Organization**, **Pull request**, **Pull request review**, **Check suite** | access revocation and the activity feed |
+| Where can it be installed | "Only on this account" for one team, "Any account" to share with other orgs | |
 
-- Install the GitHub App on the account or org that owns your repos (the install URL from step 4). Repos can be "all" or selected.
-  People who haven't installed it see a "Install the GitHub App" button inside the chat.
-- On every machine that uses the mod, create `~/.config/herdr-app/mods/team-chat/config.json`:
+Click **Create GitHub App**, then on the app page:
+1. Copy the **Client ID**. Note the app's **slug** (it's in the page URL: `github.com/apps/<slug>`).
+2. Under **Client secrets**, click **Generate a new client secret** and copy it (shown once).
 
+✅ Check: the app page shows "Device Flow: enabled" under *Optional features* / the checkbox is ticked.
+
+## Step 4. Configure and redeploy
+Edit `wrangler.toml` (`[vars]` section):
+```toml
+GH_CLIENT_ID = "<your Client ID>"
+GH_APP_INSTALL_URL = "https://github.com/apps/<your slug>/installations/new"
+```
+Set the four secrets. Each command asks you to paste the value; they are stored encrypted in Cloudflare, never in a file:
+```sh
+npx wrangler secret put GH_CLIENT_SECRET      # the client secret from step 3
+npx wrangler secret put GH_WEBHOOK_SECRET     # the webhook secret from step 3
+npx wrangler secret put JWT_SECRET            # openssl rand -base64 48
+npx wrangler secret put TOKEN_ENC_KEY         # openssl rand -base64 48  (a different value)
+npx wrangler deploy
+node ../scripts/prod-smoke.mjs https://herdr-chat.<your-subdomain>.workers.dev
+```
+✅ The smoke test ends with `8/8 ok`. ⚠️ Never set `DEV_AUTH` on a deployed Worker: it lets anyone sign in as anyone.
+
+## Step 5. Install the GitHub App
+Open your install link (`https://github.com/apps/<slug>/installations/new`), choose the account or org that owns your repos, and select
+**All repositories** or specific ones. If an org owner must approve it, GitHub tells you; the chat shows "Install the GitHub App" until it's done.
+When you later change the app's permissions, each installation owner gets a request to accept them, and the activity feed stays empty until they do.
+
+## Step 6. Point the mod at your server (every teammate)
+Create `~/.config/herdr-app/mods/team-chat/config.json`:
 ```json
 { "serverUrl": "https://herdr-chat.<your-subdomain>.workers.dev" }
 ```
+Then open **Team Chat** from the command palette, press **Sign in with GitHub**, enter the code on github.com/login/device, and you're in the room of the repo you're working in.
 
-Open Team Chat (command palette → "Team Chat"), sign in with GitHub, and you're in the room for the repo you're working in.
+✅ Final test, with two people: both open the same repo, both open Team Chat. Each sees the other under ONLINE, and a message appears on both sides.
+You can send your team this block: *install the mod, create the config file above, open Team Chat, sign in.*
 
 ## Who can join a room
+Rooms are named after a GitHub repository. Access follows GitHub and is re-checked on every connection and by webhook:
+private repos need read access; public repos need push access (or org membership). To let anyone who can read a public repo join, add
+`PUBLIC_REPO_MIN_PERMISSION = "pull"` under `[vars]`. Removing someone from the repo or org disconnects them.
 
-Rooms are named after a GitHub repository. Access follows GitHub and is re-checked on every connection: private repos need read
-access; public repos need push access (or org membership). Set `PUBLIC_REPO_MIN_PERMISSION = "pull"` under `[vars]` to let anyone
-who can read a public repo join. Removing someone from the repo or org disconnects them (via the webhook).
+## Running it
+| Task | How |
+|---|---|
+| Update | `git pull && cd server && npm install && npx wrangler d1 migrations apply herdr-chat --remote && npx wrangler deploy` |
+| Watch logs | `npx wrangler tail` |
+| Back up accounts | `npx wrangler d1 export herdr-chat --remote --output backup.sql` (holds users and hashed/encrypted tokens: keep it private) |
+| Chat history | lives in the per-room Durable Objects, not D1, so it isn't in that export; it is kept 30 days anyway |
+| Rotate `JWT_SECRET` | `wrangler secret put JWT_SECRET`; clients refresh silently |
+| Rotate `TOKEN_ENC_KEY` | stored GitHub tokens become unreadable, so everyone signs in again |
+| Remove everything | `npx wrangler delete`, then delete the D1 database and the GitHub App |
 
 ## What the server keeps
+Messages and images for 30 days (up to 5,000 messages and 200 MB of images per room), deleted messages are removed, presence is held in memory,
+and GitHub tokens are encrypted at rest. By hosting the server you are responsible for that data, including any requests from your team to delete it
+(`DELETE /me` removes an account).
 
-Messages and images for 30 days (messages capped at 5,000 per room, images at 200 MB per room); presence is held in memory;
-GitHub tokens are encrypted with `TOKEN_ENC_KEY`. Deleting a message removes it. "Sign out everywhere" and account deletion are in the API
-(`/auth/logout`, `DELETE /me`).
+## Troubleshooting
+| Symptom | Cause and fix |
+|---|---|
+| Mod says "Team Chat needs a chat server" | `config.json` is missing, isn't valid JSON, or `serverUrl` isn't a web address starting with `https://` |
+| "Can't reach the chat server" | wrong `serverUrl`, or the Worker isn't deployed: `curl …/health` |
+| Sign-in says "not configured" | `GH_CLIENT_ID`/`GH_CLIENT_SECRET` missing, or Device Flow is off on the GitHub App |
+| Code accepted but "Sign-in failed" | the client secret is wrong or was regenerated: `wrangler secret put GH_CLIENT_SECRET` again |
+| "Install the GitHub App" | the app isn't installed on that repo's owner; use your install link |
+| "No access" to a room | the person lacks access to the repo on GitHub (public repos need push unless you set `PUBLIC_REPO_MIN_PERMISSION`) |
+| Signed out unexpectedly | `TOKEN_ENC_KEY` was changed, or the person revoked the app's authorization on GitHub (Settings → Applications); sign in again |
+| No PR/CI activity in the room | permissions weren't accepted by the installation's owner, or the webhook URL/secret don't match. GitHub → your app → Advanced → **Recent deliveries** shows each attempt and its response |
+| Webhook deliveries show 401 | `GH_WEBHOOK_SECRET` differs from the app's webhook secret |
+| Everything worked, then stopped | Cloudflare free daily limit reached: check usage in the dashboard, or move to the Paid plan |
 
-## Updating and troubleshooting
-
-- Update: `git pull`, `cd server && npm install && npx wrangler d1 migrations apply herdr-chat --remote && npx wrangler deploy`.
-- Logs: `npx wrangler tail`.
-- Sign-in says "not configured": `GH_CLIENT_ID` / `GH_CLIENT_SECRET` are missing, or Device Flow is off on the app.
-- Sign-in works but a room says "no access": the GitHub App isn't installed on that repo's owner, or the person lacks access on GitHub.
-- No GitHub activity in the room: the app needs the Pull requests and Checks permissions accepted by each installation's owner,
-  and the webhook URL/secret must match (GitHub → your app → Advanced → Recent deliveries shows each attempt).
+## FAQ
+**Can several teams share one server?** Yes. Rooms are per repository, access is checked per person, and the GitHub App can be installed by many orgs
+("Any account" in step 3). You then operate a service for others: see the data note above.
+**Do I need a domain?** No. The free `workers.dev` address works.
+**Can I run it somewhere other than Cloudflare?** Not as-is: it uses Durable Objects and D1.
+**Is the dev mode safe to use for a real team?** No. `DEV_AUTH` (local development only) skips GitHub entirely.
