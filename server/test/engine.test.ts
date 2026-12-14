@@ -31,7 +31,7 @@ describe("attachments", () => {
     for (const path of ["/etc/passwd", "../x", "a/../b", "C:\\x", "a\\b", "a//b", "", "a/\u0000"]) {
       expect(validateAttachments([{ kind: "file_line", path, line: 1 }], room).ok, path).toBe(false);
     }
-    expect(validateAttachments([{ kind: "file_line", path: "src/net/ws.rs", line: 142, sha7: "9f3c2a1" }], room).ok).toBe(true);
+    expect(validateAttachments([{ kind: "file_line", path: "src/net/ws.js", line: 142, sha7: "9f3c2a1" }], room).ok).toBe(true);
   });
   it("file_line validates line numbers and snippet size", () => {
     expect(validateAttachments([{ kind: "file_line", path: "a", line: 0 }], room).ok).toBe(false);

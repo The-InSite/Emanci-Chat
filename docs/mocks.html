@@ -110,13 +110,13 @@
     <div class="body">
       <div class="tl">
         <div class="div">Today</div>
-        <div class="msg"><div class="av s28" style="background:#8e5bd9">A</div><div><div class="meta"><b style="color:#b794f4">ana</b><i>10:41</i></div>anyone looked at the flaky <code>ws_reconnect</code> test?</div></div>
-        <div class="msg hov"><div class="av s28" style="background:#2c8a6b">B</div><div>
-          <div class="meta"><b style="color:#5fd3a8">bo</b><i>10:42</i></div>
-          <span class="mention">@ana</span> yes — backoff is computed before the jitter clamp:
-          <div class="codeblock"><div class="cap"><b>rust</b> copy</div><pre><span class="k">let</span> t = backoff(n);   <span class="c">// no clamp</span>
-sleep(t + jitter()).<span class="k">await</span>;</pre></div>
-          <div class="card"><span>⌗</span><span class="m">src/net/ws.rs:142</span><span class="hint">@ 9f3c2a1</span></div>
+        <div class="msg"><div class="av s28" style="background:#8e5bd9">P</div><div><div class="meta"><b style="color:#b794f4">Pavel</b><i>10:41</i></div>anyone looked at the flaky <code>ws_reconnect</code> test?</div></div>
+        <div class="msg hov"><div class="av s28" style="background:#2c8a6b">L</div><div>
+          <div class="meta"><b style="color:#5fd3a8">Lior</b><i>10:42</i></div>
+          <span class="mention">@Pavel</span> yes — backoff is computed before the jitter clamp:
+          <div class="codeblock"><div class="cap"><b>js</b> copy</div><pre><span class="k">const</span> t = backoff(n);   <span class="c">// no clamp</span>
+<span class="k">await</span> sleep(t + jitter());</pre></div>
+          <div class="card"><span>⌗</span><span class="m">src/net/ws.js:142</span><span class="hint">@ 9f3c2a1</span></div>
           <div class="actions"><span>↩</span><span>⧉</span></div>
         </div></div>
         <div class="msg cont">on <code>fix/ws-backoff</code>, PR up in a sec</div>
@@ -127,15 +127,15 @@ sleep(t + jitter()).<span class="k">await</span>;</pre></div>
       </div>
       <div class="side">
         <h4>ONLINE — 3</h4>
-        <div class="person"><span class="av s18" style="background:#8e5bd9">A</span>ana<span class="br">main</span></div>
-        <div class="person"><span class="av s18" style="background:#2c8a6b">B</span>bo<span class="br">fix/ws-backoff</span></div>
+        <div class="person"><span class="av s18" style="background:#8e5bd9">P</span>Pavel<span class="br">main</span></div>
+        <div class="person"><span class="av s18" style="background:#2c8a6b">L</span>Lior<span class="br">fix/ws-backoff</span></div>
         <div class="person"><span class="av s18" style="background:#d9822b">Y</span>you</div>
         <h4 style="margin-top:8px">OFFLINE — 2</h4>
         <div class="person off"><span class="av s18" style="background:#555">C</span>cy</div>
         <div class="person off"><span class="av s18" style="background:#555">D</span>di</div>
       </div>
     </div>
-    <div class="typing">ana is typing…</div>
+    <div class="typing">Pavel is typing…</div>
     <div class="comp">
       <div class="chips"><span class="chip">⎇ fix/ws-backoff <span class="muted">✕</span></span></div>
       <div class="input focus">Looks good — approving now<span style="width:1px;height:16px;background:var(--accent)"></span>

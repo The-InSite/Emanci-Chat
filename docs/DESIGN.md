@@ -60,7 +60,7 @@ Default size **780 × 560**, min **520 × 360**. Single window, three regions.
 │    anyone looked at the flaky test?               │ ● ana   main    │
 │  ◉ bo   10:42                                     │ ● bo    fix/ws  │
 │    @ana yes, `retry_on_flake` is wrong:           │ ● you           │
-│    ┌ src/net/ws.rs:142 ──────────────┐            │ OFFLINE — 2     │
+│    ┌ src/net/ws.js:142 ──────────────┐            │ OFFLINE — 2     │
 │    │ let t = backoff(n);             │            │ ○ cy            │
 │    └─────────────────────────────────┘            │ ○ di            │
 │  ── New ────────────────────────────              │                 │
