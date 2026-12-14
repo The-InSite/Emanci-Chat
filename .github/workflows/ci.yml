@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Server install
+        working-directory: server
+        run: npm ci
+      - name: Server typecheck
+        working-directory: server
+        run: npx tsc --noEmit
+      - name: Server tests
+        working-directory: server
+        run: npm test
+      - name: Mod tests
+        run: node --test test/mod/*.test.js
+      - name: Publish check
+        run: node scripts/check-publish.mjs
+      - name: Dependency audit (runtime only)
+        working-directory: server
+        run: npm audit --omit=dev
