@@ -50,6 +50,12 @@ export async function verifyJWT<T = Record<string, any>>(token: string, secret: 
   } catch { return null; }
 }
 
+/** Verify against the current secret first, then any previous ones (key rotation: old tokens stay valid until they expire). */
+export async function verifyJWTAny<T = Record<string, any>>(token: string, secrets: (string | undefined)[], now = Date.now()): Promise<T | null> {
+  for (const s of secrets) { if (!s) continue; const r = await verifyJWT<T>(token, s, now); if (r) return r; }
+  return null;
+}
+
 // ---- AES-GCM for GitHub tokens at rest -----------------------------------------------------
 async function aesKey(secret: string): Promise<CryptoKey> {
   const raw = await crypto.subtle.digest("SHA-256", enc.encode(secret));
@@ -67,6 +73,13 @@ export async function decrypt(blob: string, secret: string): Promise<string | nu
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv) }, await aesKey(secret), unb64u(ct));
     return dec.decode(pt);
   } catch { return null; }
+}
+
+/** Decrypt with the current key, then previous ones. `keyIndex > 0` means "re-encrypt me with the current key". */
+export async function decryptAny(blob: string, keys: (string | undefined)[]): Promise<{ plain: string; keyIndex: number } | null> {
+  let i = 0;
+  for (const k of keys) { if (k) { const plain = await decrypt(blob, k); if (plain !== null) return { plain, keyIndex: i }; } i++; }
+  return null;
 }
 
 export async function hmacSha256Hex(secret: string, data: string): Promise<string> {

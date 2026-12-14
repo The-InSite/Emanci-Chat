@@ -1,4 +1,5 @@
 // Code-aware chat helpers, pure and unit-tested: slash commands, #123 references, file snippets, PR/issue cards.
+import { isOwner, isRepoName, isPosInt } from "./net-safe.js";
 
 const CODE = /(```[\s\S]*?```|`[^`\n]+`)/;
 
@@ -108,6 +109,7 @@ export class RefCache {
   }
 
   async fetchOne({ owner, repo, n }) {
+    if (!isOwner(owner) || !isRepoName(repo) || !isPosInt(n)) return null;   // strict shapes: nothing option-like reaches gh
     const slug = `${owner}/${repo}`;
     const tryOne = async (type, fields) => {
       const r = await this.run("gh", [type, "view", String(n), "--repo", slug, "--json", fields]);

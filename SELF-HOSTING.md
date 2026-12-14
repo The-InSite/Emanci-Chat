@@ -1,6 +1,6 @@
-# Self-hosting Team Chat
+# Self-hosting Emanci Chat
 
-Team Chat has two parts: the **mod** that runs inside the Herdr App, and a small **server** that carries the messages. Nobody hosts the
+Emanci Chat has two parts: the **mod** that runs inside the Herdr App, and a small **server** that carries the messages. Nobody hosts the
 server for you by default. This guide takes you from nothing to a working team chat in about 30 minutes, with a check after every step so
 you know it worked before moving on.
 
@@ -9,7 +9,7 @@ you know it worked before moving on.
 ```
  Herdr App (each teammate)                 Your Cloudflare account                      GitHub
  ┌───────────────────────┐   HTTPS / WS    ┌──────────────────────────────┐   API   ┌──────────────┐
- │ Team Chat mod         │ ──────────────▶ │ Worker  herdr-chat           │ ──────▶ │ your GitHub  │
+ │ Emanci Chat mod       │ ──────────────▶ │ Worker  herdr-chat           │ ──────▶ │ your GitHub  │
  │ (signs in, shows chat)│                 │  ├ D1 database: users, sessions│        │ App: who may │
  └───────────────────────┘                 │  └ Durable Object per repo:   │ ◀────── │ join a room, │
                                            │     messages, images, presence│ webhooks│ PR/CI events │
@@ -113,10 +113,10 @@ Create `~/.config/herdr-app/mods/team-chat/config.json`:
 ```json
 { "serverUrl": "https://herdr-chat.<your-subdomain>.workers.dev" }
 ```
-Then open **Team Chat** from the command palette, press **Sign in with GitHub**, enter the code on github.com/login/device, and you're in the room of the repo you're working in.
+Then open **Emanci Chat** from the command palette, press **Sign in with GitHub**, enter the code on github.com/login/device, and you're in the room of the repo you're working in.
 
-✅ Final test, with two people: both open the same repo, both open Team Chat. Each sees the other under ONLINE, and a message appears on both sides.
-You can send your team this block: *install the mod, create the config file above, open Team Chat, sign in.*
+✅ Final test, with two people: both open the same repo, both open Emanci Chat. Each sees the other under ONLINE, and a message appears on both sides.
+You can send your team this block: *install the mod, create the config file above, open Emanci Chat, sign in.*
 
 ## Who can join a room
 Rooms are named after a GitHub repository. Access follows GitHub and is re-checked on every connection and by webhook:
@@ -130,19 +130,19 @@ private repos need read access; public repos need push access (or org membership
 | Watch logs | `npx wrangler tail` |
 | Back up accounts | `npx wrangler d1 export herdr-chat --remote --output backup.sql` (holds users and hashed/encrypted tokens: keep it private) |
 | Chat history | lives in the per-room Durable Objects, not D1, so it isn't in that export; it is kept 30 days anyway |
-| Rotate `JWT_SECRET` | `wrangler secret put JWT_SECRET`; clients refresh silently |
-| Rotate `TOKEN_ENC_KEY` | stored GitHub tokens become unreadable, so everyone signs in again |
+| Rotate `JWT_SECRET` | set `JWT_SECRET_PREV` to the old value, then set `JWT_SECRET` to a new one (`wrangler secret put …` for each), and deploy. Open sessions carry on; delete `JWT_SECRET_PREV` an hour later. Even without `_PREV`, clients just refresh silently. |
+| Rotate `TOKEN_ENC_KEY` | set `TOKEN_ENC_KEY_PREV` to the old value, then `TOKEN_ENC_KEY` to a new one, and deploy. Each person's stored GitHub token is re-encrypted with the new key the next time it is used. Delete `_PREV` once everyone active has been seen (a month is plenty); anyone left behind simply signs in again. If you skip `_PREV`, everyone signs in again. |
 | Remove everything | `npx wrangler delete`, then delete the D1 database and the GitHub App |
 
 ## What the server keeps
-Messages and images for 30 days (up to 5,000 messages and 200 MB of images per room), deleted messages are removed, presence is held in memory,
+Messages and images for 30 days (up to 5,000 messages and 200 MB of images per room), deleted messages are removed together with their pictures, presence is held in memory,
 and GitHub tokens are encrypted at rest. By hosting the server you are responsible for that data, including any requests from your team to delete it
-(`DELETE /me` removes an account).
+(`DELETE /me` removes an account, its sessions and its stored tokens, but not messages already written in rooms; those expire after 30 days).
 
 ## Troubleshooting
 | Symptom | Cause and fix |
 |---|---|
-| Mod says "Team Chat needs a chat server" | `config.json` is missing, isn't valid JSON, or `serverUrl` isn't a web address starting with `https://` |
+| Mod says "Emanci Chat needs a chat server" | `config.json` is missing, isn't valid JSON, or `serverUrl` isn't a web address starting with `https://` |
 | "Can't reach the chat server" | wrong `serverUrl`, or the Worker isn't deployed: `curl …/health` |
 | Sign-in says "not configured" | `GH_CLIENT_ID`/`GH_CLIENT_SECRET` missing, or Device Flow is off on the GitHub App |
 | Code accepted but "Sign-in failed" | the client secret is wrong or was regenerated: `wrangler secret put GH_CLIENT_SECRET` again |

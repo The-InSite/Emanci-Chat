@@ -3,6 +3,9 @@ export interface Env {
   DB: D1Database;
   JWT_SECRET: string;
   TOKEN_ENC_KEY: string;
+  /** Optional: the previous values while rotating (see SELF-HOSTING.md). Remove them once rotation is done. */
+  JWT_SECRET_PREV?: string;
+  TOKEN_ENC_KEY_PREV?: string;
   GH_CLIENT_ID?: string;
   GH_CLIENT_SECRET?: string;
   GH_WEBHOOK_SECRET?: string;

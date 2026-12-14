@@ -111,6 +111,7 @@ const SPEC = {
   presence: { cap: 6, perSec: 0.5 },
   history: { cap: 10, perSec: 1 },
   react: { cap: 20, perSec: 1 },
+  read: { cap: 20, perSec: 2 },       // every `read` frame is a database write
 } as const;
 export type Action = keyof typeof SPEC;
 
@@ -227,6 +228,11 @@ export function sniffImage(b: Uint8Array): ImageInfo | null {
     }
   }
   return null;
+}
+
+/** Reject images whose decoded size would be huge even though the file is small (decompression bombs). */
+export function imageWithinLimits(i: ImageInfo, side = LIMITS.imageSidePx, pixels = LIMITS.imagePixels): boolean {
+  return i.w <= side && i.h <= side && i.w * i.h <= pixels;
 }
 
 export const STATUSES = ["active", "idle", "away", "busy", "invisible"] as const;

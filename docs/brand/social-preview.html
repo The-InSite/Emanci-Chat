@@ -1,0 +1,50 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Stardos+Stencil:wght@700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{--kraft:#D3AE7E;--kraft-d:#B88B52;--ink:#1B1A17;--paper:#FCF9F0;--paper2:#F1EBD9;--stamp:#C8321B;--tape:#F8EEC4;}
+  *{box-sizing:border-box;margin:0}
+  body{width:1280px;height:640px;overflow:hidden;position:relative;color:var(--ink);font-family:"Space Mono",monospace;
+    background:
+      repeating-linear-gradient(90deg,rgba(0,0,0,.025) 0 2px,transparent 2px 5px),
+      radial-gradient(ellipse at 30% 20%,#DDBA89 0,var(--kraft) 55%,#C79E6B 100%);}
+  .wrap{position:absolute;left:72px;top:58px;width:600px}
+  .mark{width:104px;height:104px;filter:drop-shadow(0 6px 0 rgba(27,26,23,.18));transform:rotate(-3deg)}
+  h1{font-family:"Stardos Stencil",serif;font-weight:700;font-size:100px;line-height:.92;letter-spacing:.01em;margin:26px 0 20px;text-transform:uppercase}
+  p.tag{font-size:24px;line-height:1.4;max-width:560px;font-weight:400}
+  .chips{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap}
+  .chip{font-weight:700;font-size:15px;letter-spacing:.1em;text-transform:uppercase;border:3px solid var(--ink);background:var(--paper);padding:7px 12px;box-shadow:3px 3px 0 var(--ink)}
+  .stamp{position:absolute;right:56px;top:34px;transform:rotate(7deg);border:4px solid var(--stamp);color:var(--stamp);padding:6px 16px;font-family:"Stardos Stencil",serif;font-weight:700;font-size:34px;letter-spacing:.08em;opacity:.86;background:rgba(252,249,240,.35)}
+  .chat{position:absolute;left:704px;top:112px;width:504px;background:var(--paper);border:4px solid var(--ink);box-shadow:8px 10px 0 rgba(27,26,23,.28);transform:rotate(1.6deg)}
+  .bar{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:3px solid var(--ink);background:var(--paper2);font-weight:700;font-size:15px}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--stamp)} .dot.g{background:#2f6b34}
+  .room{margin-left:8px;letter-spacing:.04em}
+  .msgs{padding:16px 16px 12px;display:flex;flex-direction:column;gap:12px}
+  .m{font-size:15px;line-height:1.4}.who{font-weight:700}.who i{font-style:normal;color:var(--kraft-d);margin-left:8px;font-weight:400;font-size:12px}
+  .card{display:inline-flex;gap:10px;align-items:center;border:2px solid var(--ink);background:var(--paper2);padding:6px 10px;margin-top:6px;font-size:13px}
+  .ok{color:#2f6b34;font-weight:700}.bad{color:var(--stamp);font-weight:700}
+  .code{margin-top:6px;border:2px solid var(--ink);background:#1B1A17;color:#F1EBD9;padding:8px 10px;font-size:12.5px;line-height:1.45}
+  .tape{position:absolute;width:150px;height:44px;background:var(--tape);opacity:.9;border:1px solid rgba(27,26,23,.25)}
+  .t1{left:640px;top:96px;transform:rotate(-24deg)} .t2{right:30px;bottom:96px;transform:rotate(18deg);width:120px}
+  .foot{position:absolute;left:72px;bottom:38px;font-size:15px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+  .foot b{color:var(--stamp)}
+</style></head><body>
+  <div class="stamp">OPEN SOURCE</div>
+  <div class="wrap">
+    <img class="mark" src="../../assets/icon.svg" alt="">
+    <h1>Emanci<br>Chat</h1>
+    <p class="tag">Real-time chat for the people on the same repo, inside the Herdr App. Access follows GitHub.</p>
+    <div class="chips"><span class="chip">A room per repo</span><span class="chip">Private-repo safe</span><span class="chip">PR &amp; CI cards</span></div>
+  </div>
+  <div class="tape t1"></div>
+  <div class="chat">
+    <div class="bar"><span class="dot g"></span><span class="room">acme / payments-api</span><span style="margin-left:auto;font-weight:400">3 online</span></div>
+    <div class="msgs">
+      <div class="m"><span class="who">Pavel<i>10:42</i></span><br>Reviewing your PR now. Can you look at the retry path?<br><span class="card">⑂ #482 Retry failed webhooks <span class="ok">✓ 14 checks</span></span></div>
+      <div class="m"><span class="who">Lior<i>10:44</i></span><br>Yes. This is where it fails:<div class="code">src/net/ws.js:142<br>if (attempt &gt; max) throw err;</div></div>
+      <div class="m"><span class="who" style="color:var(--stamp)">GitHub</span><span class="bad"> ✗ CI failed on #482</span><span style="color:var(--kraft-d)"> · notify Lior</span></div>
+    </div>
+  </div>
+  <div class="tape t2"></div>
+</body></html>

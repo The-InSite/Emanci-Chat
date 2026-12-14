@@ -1,10 +1,10 @@
-# Team Chat
+# Emanci Chat
 
 A real-time chat for the people working on the same GitHub repository, inside the Herdr App. It opens as a floating window (780×560)
 or as a docked panel, finds its room from the Git remote of the space you're in, signs you in with GitHub, and shows who's online,
 the conversation, and a message box with code-sharing commands. It needs a small server (Cloudflare Worker) described at the end.
 
-![Team Chat](preview.png)
+![Emanci Chat](preview.png)
 
 ## What you see
 Top to bottom, in the theme's own colors (`theme()`; never hard-coded):
@@ -21,7 +21,7 @@ Top to bottom, in the theme's own colors (`theme()`; never hard-coded):
    branch or "last seen"; away/busy shown as small labels. A "GitHub activity: All / Only about me / Hidden" toggle sits at the bottom.
 5. **Composer** (bottom): a multi-line textarea (1–6 rows) with placeholder "Message…", an "Attach image" link, strips above it for a reply,
    an edit, staged images, or a reviewed code block, and an `@` mention list that pops up above it.
-Empty/err states are centered cards: sign in with GitHub (device code shown large with a Copy button), "Team Chat is docked", "needs a chat
+Empty/err states are centered cards: sign in with GitHub (device code shown large with a Copy button), "Emanci Chat is docked", "needs a chat
 server" (shown when no `serverUrl` is configured), no access, install the GitHub App, outdated version.
 
 ## How it behaves
@@ -55,8 +55,8 @@ server" (shown when no `serverUrl` is configured), no access, install the GitHub
 - **Files** in `mods/team-chat/`: `main.js` (the view), `chat-state.js` (pure reducer), `connection.js` (WebSocket with ticket, resume, backoff),
   `api.js` (HTTP + sessions), `store.js` (file-backed shared storage), `remote.js` (remote parsing), `refs.js` (commands, cards, fences, secrets scan),
   `images.js`, `avatars.js`, `mention.js`, `markdown.js`, `dock.js`, `config.js`, `protocol.js`, and `mod.json`:
-  `{"place":"none","title":"Team Chat","focusable":true,"overlay":{"kind":"window","key":"team-chat","keep":true,"width":780,"height":560},
-  "palette":[{"title":"Team Chat","command":"mod.open","args":{"name":"team-chat"}}]}`.
+  `{"place":"none","title":"Emanci Chat","focusable":true,"overlay":{"kind":"window","key":"team-chat","keep":true,"width":780,"height":560},
+  "palette":[{"title":"Emanci Chat","command":"mod.open","args":{"name":"team-chat"}}]}`.
 - **Herdr functions**: `theme`, `focused`, `spaces`, `exec`, `hc`, `readTextFile`, `writeTextFile`, `appHome`, `settings`, `notify`, `playSound`, `setBadge`,
   `pickFiles`, `openOverlay`/`closeOverlay`, `run` (`layout.clone`, `layout.set`, `layout.switch`), `layouts`, `props`, `checking`, `window`; GPUI builders
   (`div`, `h_flex`, `v_flex`, `TextView.markdown`, `TextareaState` with its `change`/`submit`/`focus`/`blur`/`paste_other` events, `ScrollHandle`, `image`).

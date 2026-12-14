@@ -1,9 +1,11 @@
-# Team Chat for Herdr
+<img src="assets/icon-256.png" alt="Emanci Chat" width="96" align="right">
+
+# Emanci Chat for Herdr
 
 Real-time chat for the people working on the same GitHub repository, inside the Herdr App. The room is found automatically from the
 Git remote of the space you're in, and access follows your real GitHub permissions, so private repos stay private.
 
-![Team Chat](preview.png)
+![Emanci Chat](preview.png)
 
 ## What you get
 - **A room per repo**, picked from the focused space's Git remote. *Following* switches rooms as you move between spaces; *Pinned* keeps one.
@@ -19,7 +21,7 @@ Ask Herdr to add the mod from its marketplace page, or copy `mods/team-chat/` in
 `herdr-app check ~/.config/herdr-app/mods/team-chat`.
 
 ## Set up the server (once per team)
-Team Chat needs a small server. **Nobody hosts one for you**: you deploy your own on Cloudflare (free plan is enough for a small team),
+Emanci Chat needs a small server. **Nobody hosts one for you**: you deploy your own on Cloudflare (free plan is enough for a small team),
 which means your team's messages live in your account. Follow **[SELF-HOSTING.md](SELF-HOSTING.md)** (about 20 minutes), then on each machine create
 `~/.config/herdr-app/mods/team-chat/config.json`:
 
@@ -33,7 +35,7 @@ which means your team's messages live in your account. Follow **[SELF-HOSTING.md
 | `notifyMode` | `mentions`, `all`, `mute` | `mentions` |
 | `sharePresenceBranch` | `true` shows your Git branch next to your name | `false` |
 
-Open it from the command palette (**Team Chat**), or add a key such as `"cmd-shift-m": "mod.open:team-chat"` to `global` in `~/.config/herdr-app/keys.json`.
+Open it from the command palette (**Emanci Chat**), or add a key such as `"cmd-shift-m": "mod.open:team-chat"` to `global` in `~/.config/herdr-app/keys.json`.
 
 ## What this mod accesses
 - **Network**: your chat server (HTTPS/WebSocket) and `avatars.githubusercontent.com` for avatars. Nothing else.

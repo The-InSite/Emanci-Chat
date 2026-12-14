@@ -9,7 +9,14 @@
 - Security: someone removed from a repo can no longer get back in during the 60-second access cache: new socket tickets always re-check GitHub.
 - Security: `/file` refuses symlinks and submodules (they could point outside the repo), and matches the path literally.
 - Security: chat links are only clickable for `https`, `http` and `mailto`; anything else (`javascript:`, `file:`, relative paths…) is shown as text.
-- Tests: the whole GitHub authorization path (repo/org × owner/writer/reader/outsider/removed, no-leak parity, cache behaviour) is now covered with a fake GitHub.
+- Security: sign-in opens only `https://github.com/login/device` and other links only open on github.com, so a hostile server can't send you to a look-alike page; the sign-in screen now says to check the app name.
+- Security: images are refused above 16 megapixels or 8000 px on a side (decompression bombs); deleting a message deletes its pictures; a `read` flood is rate limited.
+- Security: the image id the server returns after an upload must be 32 hex characters before it becomes a file name; upload URLs must be https; values passed to `gh` are strictly checked.
+- Security: webhook payloads over 2 MB or not a JSON object are refused; handlers never throw on odd events.
+- Security: key rotation without signing everyone out (`JWT_SECRET_PREV`, `TOKEN_ENC_KEY_PREV`, see SELF-HOSTING.md).
+- Renamed the product label to **Emanci Chat** (the mod key stays `team-chat`, so key bindings and sign-in carry over). New icon, favicon and social preview in `assets/`.
+- Docs: `docs/THREAT-MODEL.md`, `docs/RELEASING.md`, `docs/ROADMAP.md`, Dependabot.
+- Tests: abuse and load scripts (`scripts/abuse.mjs`, `scripts/load.mjs`); the whole GitHub authorization path (repo/org × owner/writer/reader/outsider/removed, no-leak parity, cache behaviour) is now covered with a fake GitHub.
 
 ## 1.0.0
 - Repo-scoped rooms found from the focused space's Git remote; Follow / Pin, room switcher, recent rooms.

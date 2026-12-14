@@ -1,8 +1,10 @@
+import { ROOM_SCHEMA } from "./schema";
+import { pruneRoom, deleteMessageImages } from "./retention";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { CLOSE, LIMITS, PROTOCOL_VERSION, REACTIONS, type ErrorCode } from "./protocol";
 import type { RoomEvent } from "./ghevents";
-import { EDIT_WINDOW_MS, TokenBucket, replySnippet, UserLimiter, extractMentions, parseStatus, shownStatus, sniffImage, validateAttachments, validateBody, type Action, type Status } from "./engine";
+import { EDIT_WINDOW_MS, TokenBucket, replySnippet, UserLimiter, extractMentions, parseStatus, shownStatus, sniffImage, imageWithinLimits, validateAttachments, validateBody, type Action, type Status } from "./engine";
 
 export interface TicketClaims {
   jti: string; sub: string; login: string; avatar: string;
@@ -29,26 +31,7 @@ export class RoomDO extends DurableObject<Env> {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     const sql = ctx.storage.sql;
-    sql.exec(`CREATE TABLE IF NOT EXISTS messages (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, client_id TEXT NOT NULL,
-      author_id TEXT NOT NULL, author_login TEXT NOT NULL, author_avatar TEXT NOT NULL,
-      body TEXT NOT NULL, ctx TEXT NOT NULL DEFAULT '[]', mentions TEXT NOT NULL DEFAULT '[]',
-      reply_to INTEGER, ts INTEGER NOT NULL, edited_at INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
-      UNIQUE (author_id, client_id))`);
-    sql.exec(`CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS members (
-      user_id TEXT PRIMARY KEY, login TEXT NOT NULL, avatar TEXT NOT NULL,
-      last_seen INTEGER NOT NULL DEFAULT 0, last_read_seq INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS used_tickets (jti TEXT PRIMARY KEY, exp INTEGER NOT NULL)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS leaves (user_id TEXT PRIMARY KEY, at INTEGER NOT NULL)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS images (
-      id TEXT PRIMARY KEY, uploader TEXT NOT NULL, mime TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
-      size INTEGER NOT NULL, data BLOB NOT NULL, ts INTEGER NOT NULL)`);
-    sql.exec(`CREATE INDEX IF NOT EXISTS images_ts ON images(ts)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS prs (number INTEGER PRIMARY KEY, author TEXT NOT NULL, ts INTEGER NOT NULL)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS ci_state (id TEXT PRIMARY KEY, state TEXT NOT NULL, ts INTEGER NOT NULL)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS reactions (seq INTEGER NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (seq, user_id, emoji))`);
+    for (const stmt of ROOM_SCHEMA) sql.exec(stmt);
   }
 
   private uploadBuckets = new Map<string, TokenBucket>();
@@ -221,6 +204,7 @@ export class RoomDO extends DurableObject<Env> {
         return this.broadcast({ t: "typing", user_id: a.uid, on: f.on === true }, ws);
       case "presence.set": return this.onPresence(ws, a, f);
       case "read": {
+        if (this.limited(ws, a.uid, "read", false)) return;          // silent: it is a background hint, not something to answer
         if (!Number.isInteger(f.seq) || f.seq < 0) return;
         this.ctx.storage.sql.exec(`UPDATE members SET last_read_seq = MAX(last_read_seq, ?) WHERE user_id = ?`, Math.min(f.seq, this.head()), a.uid);
         return;
@@ -375,6 +359,7 @@ export class RoomDO extends DurableObject<Env> {
   private onDelete(ws: WebSocket, a: Att, f: any) {
     if (this.limited(ws, a.uid, "edit")) return;
     const r = this.ownMessage(ws, a, f.seq, false); if (!r) return;
+    deleteMessageImages(this.ctx.storage.sql, r.seq, a.uid);                                  // the pictures go with the message
     this.ctx.storage.sql.exec(`UPDATE messages SET deleted = 1, body = '', ctx = '[]', mentions = '[]' WHERE seq = ?`, r.seq);
     this.ctx.storage.sql.exec(`DELETE FROM reactions WHERE seq = ?`, r.seq);
     this.broadcast({ t: "msg.deleted", seq: r.seq });
@@ -450,6 +435,7 @@ export class RoomDO extends DurableObject<Env> {
     if (!bytes.length || bytes.length > LIMITS.imageMax) return Response.json({ error: "too_large" }, { status: 413 });
     const info = sniffImage(bytes);
     if (!info) return Response.json({ error: "not_an_image" }, { status: 415 });
+    if (!imageWithinLimits(info)) return Response.json({ error: "image_too_large_px" }, { status: 413 });
     const sql = this.ctx.storage.sql;
     const total = (sql.exec(`SELECT COALESCE(SUM(size), 0) AS n FROM images`).toArray()[0] as any).n as number;
     if (total + bytes.length > LIMITS.imageRoomMax) return Response.json({ error: "room_full" }, { status: 507 });
@@ -503,12 +489,7 @@ export class RoomDO extends DurableObject<Env> {
     }
     const np = sql.exec(`SELECT v FROM meta WHERE k = 'next_prune'`).toArray()[0] as any;
     if (!np || Number(np.v) <= now) {
-      sql.exec(`DELETE FROM messages WHERE ts < ?`, now - LIMITS.retentionDays * DAY);
-      sql.exec(`DELETE FROM images WHERE ts < ?`, now - LIMITS.retentionDays * DAY);
-      sql.exec(`DELETE FROM reactions WHERE seq NOT IN (SELECT seq FROM messages)`);
-      sql.exec(`DELETE FROM prs WHERE ts < ?`, now - 60 * DAY);
-      sql.exec(`DELETE FROM ci_state WHERE ts < ?`, now - 60 * DAY);
-      sql.exec(`DELETE FROM messages WHERE seq <= (SELECT seq FROM messages ORDER BY seq DESC LIMIT 1 OFFSET ?)`, LIMITS.retentionMessages);
+      pruneRoom(sql, now);
       sql.exec(`INSERT INTO meta (k, v) VALUES ('next_prune', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, String(now + DAY));
     }
     await this.scheduleAlarm();

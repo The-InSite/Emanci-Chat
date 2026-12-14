@@ -14,6 +14,8 @@ export const LIMITS = {
   welcomeBacklog: 50,
   resumeBacklogMax: 500,
   socketsPerUserPerRoom: 5,
+  imageSidePx: 8000,       // longest side accepted (the mod sends ≤ 1600); bigger is almost certainly a decompression bomb
+  imagePixels: 16_000_000, // total pixels: 16 MP decodes to ~64 MB; a solid 20000×20000 PNG fits in 1.5 MB but needs ~1.6 GB
   imageMax: 1500000,       // bytes per image (a DO row is capped at 2 MB)
   imageRoomMax: 200000000, // bytes of images stored per room
 } as const;

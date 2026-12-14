@@ -1,4 +1,4 @@
-# Herdr Team Chat Mod — DESIGN.md
+# Emanci Chat Mod — DESIGN.md
 
 Real-time, repo-scoped team chat inside Herdr App. Rooms are derived from the Git remote of the active space; access is gated by real GitHub permissions.
 
@@ -145,7 +145,7 @@ Global (registered via the mod's hotkey API **[ASSUMPTION]**; also in Command Pa
 
 | Keys | Action |
 |---|---|
-| `Cmd/Ctrl+Shift+M` | Toggle Team Chat window (focus composer on open) |
+| `Cmd/Ctrl+Shift+M` | Toggle Emanci Chat window (focus composer on open) |
 | `Cmd/Ctrl+Shift+U` | Open chat and jump to oldest unread/mention |
 
 In window:
@@ -185,7 +185,7 @@ In window:
 | `AUTH_ERROR` | denied/expired | Reason + [Try again] |
 | `CHECKING_ACCESS` | minting room ticket | Skeleton timeline + "Checking access to owner/repo…" |
 | `NO_ACCESS` | server 403 `not_a_member` | "You don't have access to owner/repo on GitHub." |
-| `APP_NOT_INSTALLED` | server 403 `app_not_installed` | "Team Chat isn't installed on owner. Ask an org admin to install it." + [Open install page] (+ copy link) |
+| `APP_NOT_INSTALLED` | server 403 `app_not_installed` | "Emanci Chat isn't installed on owner. Ask an org admin to install it." + [Open install page] (+ copy link) |
 | `CONNECTING` | WS opening | Dot amber pulse-free (static amber), timeline shows cached history dimmed |
 | `LOADING_HISTORY` | initial sync | 6 skeleton message rows (avatar circle + 2 bars, `hover` color) |
 | `EMPTY_ROOM` | zero messages | "No messages yet. Say hi 👋" + hint list of `/branch`, `/here`, `@` |
@@ -196,7 +196,7 @@ In window:
 | `RATE_LIMITED` | server `rate_limited` | Composer shows inline "Slow down — retry in Ns", disabled until ready |
 | `REAUTH` | 4401 close | Silent token refresh; if refresh fails → `SIGNED_OUT` with banner "Session expired" |
 | `REVOKED` | membership removed | Room replaced by `NO_ACCESS`; cached history for that room is purged locally |
-| `VERSION_UNSUPPORTED` | server 426 | "Update Team Chat mod" banner, read-only |
+| `VERSION_UNSUPPORTED` | server 426 | "Update Emanci Chat mod" banner, read-only |
 
 ### 1.10 Edge cases
 - Remote URL changes mid-session (renamed repo): GitHub redirects; server resolves to canonical `repo_id` (numeric GitHub id) — room identity is the **numeric repo id**, name is display only. Renames keep history.
@@ -266,7 +266,7 @@ Alternative if CF is a no-go: Fly.io single Node process with `ws` + SQLite/Post
 
 ### 2.2 Authentication — GitHub Device Flow
 
-Setup: one GitHub App ("Herdr Team Chat"), **Enable Device Flow** on, permissions: *Repository → Metadata: read*, *Organization → Members: read*. User-to-server token expiration enabled (8 h, refresh 6 mo). Public install link documented in README.
+Setup: one GitHub App ("Emanci Chat"), **Enable Device Flow** on, permissions: *Repository → Metadata: read*, *Organization → Members: read*. User-to-server token expiration enabled (8 h, refresh 6 mo). Public install link documented in README.
 
 Flow:
 1. Mod → `POST /auth/device/start` → server calls `POST https://github.com/login/device/code` with `client_id` → returns `{device_code, user_code, verification_uri, expires_in, interval}`. (`device_code` returned to client; it is not a secret that grants anything without user approval, but treat as opaque.)

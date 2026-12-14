@@ -1,4 +1,4 @@
-// Team Chat — live view. Layout and states follow DESIGN.md §1; API notes in docs/spike.md.
+// Emanci Chat — live view. Layout and states follow DESIGN.md §1; API notes in docs/spike.md.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, ScrollHandle, TextView } from "gpui-base";
 import { theme, closeOverlay, openOverlay, run, layout, layouts, props, checking, focused, spaces, exec, notify, playSound, setBadge, appHome, readTextFile, writeTextFile, settings, pickFiles, hc, window as appWindow } from "herdr";
@@ -10,6 +10,7 @@ import { parseCommand, parseFileArg, sliceLines, extractRefs, RefCache, tailLine
 import { mentionQuery, rankCandidates, mentionEdit } from "./mention.js";
 import { Connection } from "./connection.js";
 import { SIZES, withDock, hasDock, DOCK_ID, DOCK_LAYOUT, SAFE_SPOT } from "./dock.js";
+import { curlGuard, isFetchableUrl, isImageId, isDeviceUri, isGithubUrl, openGithub } from "./net-safe.js";
 import { SharedStore } from "./store.js";
 import { DEFAULTS, loadConfig } from "./config.js";
 import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
@@ -351,9 +352,10 @@ export default class TeamChat extends View {
     for (const g of this.staged) {
       let up;
       try { up = (await this.api.imageUpload(this.target)).url; } catch { return { error: "upload_failed" }; }
-      const r = await exec("curl", ["-fsS", "-m", "60", "-X", "POST", "-H", `Content-Type: ${mimeOf(g.ext)}`, "--data-binary", `@${g.file}`, up], { timeout: 70_000 }).catch(() => null);
+      if (!isFetchableUrl(up)) return { error: "upload_failed" };               // the URL comes from the server: https only
+      const r = await exec("curl", ["-fsS", ...curlGuard(up), "-m", "60", "-X", "POST", "-H", `Content-Type: ${mimeOf(g.ext)}`, "--data-binary", `@${g.file}`, up], { timeout: 70_000 }).catch(() => null);
       let j = null; try { j = r && r.code === 0 ? JSON.parse(r.stdout) : null; } catch { /* not json */ }
-      if (!j?.id) return { error: r?.stderr?.includes("429") ? "rate_limited" : "upload_failed" };
+      if (!isImageId(j?.id)) return { error: r?.stderr?.includes("429") ? "rate_limited" : "upload_failed" };   // the id becomes a file name: never trust it blindly
       await exec("mv", ["-f", g.file, `${this.imgDir}/${j.id}.${g.ext}`]).catch(() => {});
       const att = { kind: "image", id: j.id, mime: j.mime, w: j.w, h: j.h, bytes: j.bytes };
       this.images.markLocal(att); items.push(att);
@@ -607,6 +609,7 @@ export default class TeamChat extends View {
           cx.notify(); return;
         }
         const d = await this.api.deviceStart();
+        if (!isDeviceUri(d.verification_uri)) { this.authError = "The server sent an unexpected sign-in address, so it was not opened. Check that your server address is right and that you trust it."; this.phase = "auth_error"; cx.notify(); return; }
         this.device = { user_code: d.user_code, uri: d.verification_uri, expires: Date.now() + d.expires_in * 1000 };
         this.phase = "auth_device"; cx.notify();
         let interval = (d.interval ?? 5) * 1000;
@@ -693,7 +696,7 @@ export default class TeamChat extends View {
         .when(p.state === "ok" && Boolean(p.bio), (el) => el.child(div().text_size(12).text_color(t.foreground).child(p.bio)))
         .children(lines.map(([k, v]) => row(k, v)))
         .when(p.state === "ok", (el) => el.child(h_flex().gap(8).pt(4)
-          .child(this.button(t, "tc-gh", "GitHub", false, (_e, cx) => cx.open_url(p.html_url)))
+          .child(this.button(t, "tc-gh", "GitHub", false, (_e, cx) => openGithub(cx, p.html_url)))
           .child(this.button(t, "tc-mention", this.mentionCopied ? "Copied" : "Copy @mention", false, (_e, cx) => { cx.write_to_clipboard(`@${p.login} `); this.mentionCopied = true; cx.notify(); })))));
   }
 
@@ -722,7 +725,7 @@ export default class TeamChat extends View {
   header(t) {
     const rs = this.rs; const inRoom = this.phase === "room";
     const dot = !inRoom ? t.dim : rs.status === "live" ? t.done : rs.status === "offline" ? t.dim : t.working;
-    const name = this.target ? `${this.target.owner}/${this.target.repo ?? ""}` : "Team Chat";
+    const name = this.target ? `${this.target.owner}/${this.target.repo ?? ""}` : "Emanci Chat";
     const online = inRoom ? rs.online.size : 0;
     const hasOthers = this.recent().length > 1;
     return h_flex().h(HEADER_H).flex_none().px(12).gap(4).items_center().bg(t.chrome).border_b_1().border_color(t.border)
@@ -773,7 +776,7 @@ export default class TeamChat extends View {
   card(t, a, cx) {
     const chip = (id, icon, label, sub, url) => h_flex().id(id).gap(8).items_center().mt(4).px(10).py(5).rounded(6)
       .bg(t.surface).border_1().border_color(t.border).text_size(12).max_w(420)
-      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(url)))
+      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => openGithub(cx, url)))
       .child(div().text_color(t.accent).child(icon)).child(div().truncate().child(label))
       .when(Boolean(sub), (el) => el.child(div().text_color(t.dim).child(sub)));
     const o = this.rs.room?.owner, r = this.rs.room?.repo;
@@ -829,7 +832,7 @@ export default class TeamChat extends View {
       const d = this.refs.get(room.owner, room.repo, n);
       const url = `https://github.com/${room.owner}/${room.repo}/issues/${n}`;       // GitHub redirects to /pull/N for PRs
       const card = h_flex().id(`ref-${m.seq ?? m.client_id}-${n}`).gap(8).items_center().mt(4).px(10).py(5).rounded(6).bg(t.surface).border_1().border_color(t.border)
-        .text_size(12).max_w(520).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(d && typeof d === "object" ? d.url : url));
+        .text_size(12).max_w(520).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => openGithub(cx, d && typeof d === "object" ? d.url : url));
       if (!d || typeof d !== "object") return card.child(div().text_color(t.accent).child("#")).child(div().text_color(t.muted).child(d === "loading" ? `#${n} …` : `#${n}`));
       const color = d.state === "merged" ? t.accent : d.state === "closed" ? t.blocked : d.state === "draft" ? t.dim : t.done;
       const ci = d.ci === "pass" ? ["✓ checks", t.done] : d.ci === "fail" ? ["✗ checks", t.blocked] : d.ci === "pending" ? ["● checks", t.working] : null;
@@ -1065,29 +1068,29 @@ export default class TeamChat extends View {
     const retry = this.button(t, "tc-retry", "Retry", false, (_e, cx) => this.detect(cx, true));
     switch (this.phase) {
       case "boot": return this.skeleton(t);
-      case "no_space": return this.centered(t, "Open a project to chat with its team", "Team Chat follows the repository of your active space.");
+      case "no_space": return this.centered(t, "Open a project to chat with its team", "Emanci Chat follows the repository of your active space.");
       case "not_a_repo": return this.centered(t, "This folder isn't a Git repo", "Open a space inside a repository to join its room.", [retry]);
       case "no_remote": return this.centered(t, "No GitHub remote", "Add one to join a team room:", [], div().px(8).py(4).rounded(4).bg(t.surface).text_size(12).child("git remote add origin git@github.com:owner/repo.git"));
       case "unsupported_host": return this.centered(t, "Only github.com is supported right now", "This repository's remote points somewhere else.");
-      case "no_server": return this.centered(t, "Team Chat needs a chat server", "This mod talks to a small server you run yourself (free on Cloudflare). Set it up with SELF-HOSTING.md (in the mod's repository), then put its address in:",
+      case "no_server": return this.centered(t, "Emanci Chat needs a chat server", "This mod talks to a small server you run yourself (free on Cloudflare). Set it up with SELF-HOSTING.md (in the mod's repository), then put its address in:",
         [], div().px(8).py(4).rounded(4).bg(t.surface).text_size(12).child('~/.config/herdr-app/mods/team-chat/config.json  →  { "serverUrl": "https://…" }'));
-      case "docked_elsewhere": return this.centered(t, "Team Chat is docked", "The chat is running as a panel in your layout, so this window stays idle.",
+      case "docked_elsewhere": return this.centered(t, "Emanci Chat is docked", "The chat is running as a panel in your layout, so this window stays idle.",
         [this.button(t, "tc-undock2", "Undock", true, () => this.undock()), this.button(t, "tc-closewin", "Close window", false, () => closeOverlay(props()?.overlay))]);
       case "signed_out": return this.centered(t, "Chat with the team on this repo", this.target ? `Detected ${this.target.owner}/${this.target.repo}. Sign in with GitHub to join. Access follows your real repository permissions.` : "Sign in with GitHub to join the room for your repository.",
         [this.button(t, "tc-signin", this.cfg.devLogin ? `Dev sign-in as ${this.cfg.devLogin}` : "Sign in with GitHub", true, (_e, cx) => this.signIn(cx))]);
       case "auth_device": {
         const d = this.device;
-        return this.centered(t, "Enter this code on GitHub", d?.uri ?? "",
-          [this.button(t, "tc-copy", this.copied ? "Copied — waiting for approval…" : "Copy code & open GitHub", true, (_e, cx) => { cx.write_to_clipboard(d.user_code); cx.open_url(d.uri); this.copied = true; cx.notify(); }),
+        return this.centered(t, "Enter this code on GitHub", `${d?.uri ?? ""}  ·  Only type it on github.com, and check that GitHub names the app you expect.`,
+          [this.button(t, "tc-copy", this.copied ? "Copied — waiting for approval…" : "Copy code & open GitHub", true, (_e, cx) => { cx.write_to_clipboard(d.user_code); openGithub(cx, d.uri); this.copied = true; cx.notify(); }),
            this.button(t, "tc-cancel", "Cancel", false, (_e, cx) => { this.phase = "signed_out"; this.device = null; this.copied = false; cx.notify(); })],
           div().px(22).py(10).rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(28).font_semibold().child(d?.user_code ?? ""));
       }
       case "auth_error": return this.centered(t, "Couldn't sign in", this.authError ?? "", [this.button(t, "tc-again", "Try again", true, (_e, cx) => this.signIn(cx))]);
       case "no_access": return this.centered(t, "No access", `You don't have access to ${this.target?.owner}/${this.target?.repo} on GitHub.`, [this.button(t, "tc-r2", "Retry", false, (_e, cx) => { this.openRoom(this.target, cx); cx.notify(); })]);
-      case "app_not_installed": return this.centered(t, `Team Chat isn't installed on ${this.target?.owner}`, "An org admin needs to install the GitHub App before private repositories can chat.",
-        this.installUrl && /^https:\/\//.test(this.installUrl) ? [this.button(t, "tc-install", "Open install page", true, (_e, cx) => cx.open_url(this.installUrl))] : []);
+      case "app_not_installed": return this.centered(t, `Emanci Chat isn't installed on ${this.target?.owner}`, "An org admin needs to install the GitHub App before private repositories can chat.",
+        isGithubUrl(this.installUrl) ? [this.button(t, "tc-install", "Open install page", true, (_e, cx) => openGithub(cx, this.installUrl))] : []);
       case "revoked": return this.centered(t, "Access removed", "You no longer have access to this repository, so its chat was closed.");
-      case "outdated": return this.centered(t, "Update Team Chat", "This version of the mod is too old for the server.");
+      case "outdated": return this.centered(t, "Update Emanci Chat", "This version of the mod is too old for the server.");
       default: return null;
     }
   }

@@ -1,4 +1,4 @@
-# Developing Team Chat
+# Developing Emanci Chat
 
 Design spec: `DESIGN.md`. Herdr API findings: `spike.md`. UI mocks: `mocks.html`.
 

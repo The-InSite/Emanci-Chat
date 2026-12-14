@@ -1,6 +1,6 @@
 {
   "place": "none",
-  "title": "Team Chat",
+  "title": "Emanci Chat",
   "focusable": true,
   "overlay": {
     "kind": "window",
@@ -11,10 +11,10 @@
   },
   "palette": [
     {
-      "title": "Team Chat",
+      "title": "Emanci Chat",
       "command": "mod.open",
       "args": { "name": "team-chat" },
-      "words": "chat team message slack github repo"
+      "words": "emanci chat team message slack github repo"
     }
   ]
 }

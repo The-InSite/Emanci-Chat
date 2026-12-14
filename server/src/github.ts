@@ -2,7 +2,7 @@
 import type { GhResp } from "./authz";
 
 type F = typeof fetch;
-const UA = { "User-Agent": "herdr-team-chat", Accept: "application/json" };
+const UA = { "User-Agent": "emanci-chat", Accept: "application/json" };
 
 export async function deviceStart(clientId: string, f: F = fetch) {
   const r = await f("https://github.com/login/device/code", {

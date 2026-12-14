@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Emanci Chat">
+  <title>Emanci Chat</title>
+  <!-- Kraft parcel tile, in the Emanci palette: kraft #D3AE7E, ink #1B1A17, paper #FCF9F0, stamp #C8321B, tape #F8EEC4 -->
+  <rect width="64" height="64" rx="12" fill="#D3AE7E"/>
+  <!-- speech bubble drawn as a parcel label -->
+  <path d="M11 12 H53 V43 H31 L19 54 L20 43 H11 Z" fill="#FCF9F0" stroke="#1B1A17" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M18 22.5 H41 M18 31.5 H33" stroke="#1B1A17" stroke-width="3.2" stroke-linecap="butt" fill="none"/>
+  <!-- tape across the corner -->
+  <g transform="rotate(-38 14 13)"><rect x="1" y="8.5" width="26" height="9" fill="#F8EEC4" fill-opacity=".92" stroke="#1B1A17" stroke-opacity=".28" stroke-width=".8"/></g>
+  <!-- red postal stamp -->
+  <g transform="rotate(-12 49 43)"><circle cx="49" cy="43" r="8.2" fill="#FCF9F0" fill-opacity=".0" stroke="#C8321B" stroke-width="2.6"/><circle cx="49" cy="43" r="3.1" fill="#C8321B"/></g>
+</svg>

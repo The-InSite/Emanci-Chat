@@ -1,0 +1,188 @@
+// Abuse tests against a running `wrangler dev` (DEV_AUTH=1): WebSocket protocol abuse (S-11) and webhook edge cases (S-12).
+// Usage: node scripts/abuse.mjs [baseUrl]     (webhook checks read GH_WEBHOOK_SECRET from server/.dev.vars; it is never printed)
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { mkApi, Client } from "./lib/ws-client.mjs";
+
+const BASE = process.argv[2] ?? "http://localhost:8787";
+const api = mkApi(BASE);
+let n = 0; const failed = [];
+const step = async (name, fn) => { try { await fn(); n++; console.log("  ok  ", name); } catch (e) { failed.push(name); console.error("  FAIL", name, "\n      ", e.message); } };
+const room = () => ({ owner: "acme", repo: "abuse-" + Math.random().toString(36).slice(2, 8) });
+const isErr = (f) => f.t === "msg.err" || f.t === "error";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const alive = async () => assert.equal((await (await fetch(BASE + "/health")).json()).ok, true, "server stopped answering");
+
+console.log("server:", BASE);
+const alice = await api.login("alice-" + Date.now().toString(36)), bob = await api.login("bob-" + Date.now().toString(36));
+
+console.log("\n-- tickets");
+await step("a ticket works once; reuse is refused", async () => {
+  const r = room(); const t = await api.ticket(alice, r);
+  const a = await Client.open(t); assert.ok(a.opened);
+  const b = await Client.open(t); assert.ok(!b.opened, "second use of the same ticket was accepted");
+  a.close();
+});
+await step("a tampered ticket (payload or signature) is refused", async () => {
+  const r = room(); const t = await api.ticket(alice, r);
+  const [h, p, s] = t.ticket.split(".");
+  const flip = (x) => x.slice(0, -2) + (x.endsWith("A") ? "B" : "A") + x.slice(-1);
+  assert.ok(!(await Client.open({ ...t, ticket: `${h}.${flip(p)}.${s}` })).opened, "tampered payload accepted");
+  assert.ok(!(await Client.open({ ...t, ticket: `${h}.${p}.${flip(s)}` })).opened, "tampered signature accepted");
+  assert.ok(!(await Client.open({ ...t, ticket: `${h}.${p}.` })).opened, "empty signature accepted");
+  assert.ok(!(await Client.open({ ...t, ticket: "garbage" })).opened, "garbage accepted");
+});
+await step("alg=none and a swapped algorithm are refused", async () => {
+  const r = room(); const t = await api.ticket(alice, r);
+  const [, p] = t.ticket.split(".");
+  const none = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  assert.ok(!(await Client.open({ ...t, ticket: `${none}.${p}.` })).opened);
+  const rs = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  assert.ok(!(await Client.open({ ...t, ticket: `${rs}.${p}.AAAA` })).opened);
+});
+await step("an access token (or any other JWT type) is not a ticket", async () => {
+  const r = room(); const t = await api.ticket(alice, r);
+  assert.ok(!(await Client.open({ ...t, ticket: alice.access })).opened);
+  const up = await (await api.post("/rooms/image-upload", { kind: "repo", ...r }, alice.access)).json();
+  assert.ok(!(await Client.open({ ...t, ticket: new URL(up.url).searchParams.get("t") })).opened);
+});
+await step("a wrong protocol version is refused at the upgrade", async () => {
+  const t = await api.ticket(alice, room());
+  assert.ok(!(await Client.open(t, { v: 99 })).opened);
+});
+
+console.log("\n-- frames");
+await step("a connection that never says hello is dropped", async () => {
+  const c = await Client.open(await api.ticket(alice, room()));
+  // 5 s by design; `wrangler dev` runs alarms a little late (≈15 s), so allow for that
+  const e = await c.waitClose(20000); assert.equal(e.code, 4408);
+});
+await step("sending a message before hello is not accepted", async () => {
+  const r = room(), c = await Client.open(await api.ticket(bob, r));
+  c.send({ t: "msg.send", client_id: crypto.randomUUID(), body: "sneaky" });
+  const e = await c.waitClose(3000).catch(() => null);
+  assert.ok(e || !c.frames.some((f) => f.t === "msg.new"), "message accepted before hello");
+  c.close();
+});
+await step("oversized frame (> 16 KB) closes the socket with 4400", async () => {
+  const c = await Client.join(api, alice, room());
+  c.send(JSON.stringify({ t: "msg.send", client_id: crypto.randomUUID(), body: "x".repeat(20_000) }));
+  assert.equal((await c.waitClose()).code, 4400);
+});
+await step("non-JSON, JSON that is not an object, and binary frames close the socket", async () => {
+  for (const payload of ["not json", "42", "null", "[]", new Uint8Array([1, 2, 3])]) {
+    const c = await Client.join(api, alice, room());
+    c.send(payload);
+    const e = await c.waitClose().catch(() => null);
+    assert.ok(e, `socket stayed open after ${typeof payload === "string" ? JSON.stringify(payload) : "binary"}`);
+  }
+});
+await step("unknown frame types close the socket", async () => {
+  const c = await Client.join(api, alice, room());
+  c.send({ t: "admin.delete_everything" }); assert.equal((await c.waitClose()).code, 4400);
+});
+await step("prototype-pollution style keys do not break anything", async () => {
+  const c = await Client.join(api, alice, room());
+  c.send('{"t":"msg.send","client_id":"' + crypto.randomUUID() + '","body":"hi","__proto__":{"x":1},"constructor":{"prototype":{"y":2}}}');
+  await c.wait((f) => f.t === "msg.new" || f.t === "error"); await alive(); c.close();
+});
+await step("body over 4000 characters is rejected, not truncated", async () => {
+  const c = await Client.join(api, alice, room());
+  c.send({ t: "msg.send", client_id: crypto.randomUUID(), body: "y".repeat(4001) });
+  const f = await c.wait((f) => f.t === "msg.err" || f.t === "msg.new");
+  assert.equal(f.t, "msg.err"); assert.equal(f.code, "body_too_long"); c.close();
+});
+await step("invalid reactions, edits and deletes of other people's messages are refused", async () => {
+  const r = room(); const a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+  const cid = crypto.randomUUID(); a.send({ t: "msg.send", client_id: cid, body: "mine" });
+  const ack = await a.wait((f) => f.t === "msg.new" && f.message?.client_id === cid); const seq = ack.message.seq;
+  assert.ok(seq, "no seq in " + JSON.stringify(ack));
+  b.send({ t: "msg.edit", seq, body: "hijacked" });  assert.equal((await b.wait(isErr)).code, "not_author");
+  b.send({ t: "msg.delete", seq });                  assert.equal((await b.wait(isErr)).code, "not_author");
+  b.send({ t: "react", seq, emoji: "<script>", on: true }); assert.equal((await b.wait(isErr)).code, "invalid_frame");
+  a.close(); b.close();
+});
+await step("message flood: only the burst allowance is accepted, then rate_limited, then the socket is dropped (4429)", async () => {
+  const c = await Client.join(api, alice, room());
+  for (let i = 0; i < 60; i++) { try { c.send({ t: "msg.send", client_id: crypto.randomUUID(), body: "flood " + i }); } catch { break; } }
+  await sleep(800);
+  const accepted = c.frames.filter((f) => f.t === "msg.new").length;
+  assert.ok(accepted <= 12, `${accepted} of 60 flooded messages were accepted`);
+  assert.ok(c.frames.some((f) => isErr(f) && f.code === "rate_limited"), "no rate_limited error seen");
+  assert.equal(c.closed?.code, 4429, "an abusive socket was not dropped");
+  await alive();
+});
+await step("a flood of `read` frames (each is a database write) is limited too", async () => {
+  const c = await Client.join(api, alice, room());
+  const started = Date.now();
+  for (let i = 0; i < 3000; i++) c.send({ t: "read", seq: 0 });
+  await sleep(500);
+  const e = await c.waitClose(1500).catch(() => null);
+  const limited = e || c.frames.some((f) => isErr(f) && f.code === "rate_limited");
+  assert.ok(limited, "3000 read frames in " + (Date.now() - started) + " ms were all processed (unbounded database writes)");
+  await alive();
+});
+await step("a flood of typing and presence frames is limited and harmless", async () => {
+  const r = room(); const a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+  for (let i = 0; i < 500; i++) { a.send({ t: "typing", on: true }); a.send({ t: "presence.set", status: i % 2 ? "busy" : "active" }); }
+  await sleep(500);
+  assert.ok(b.frames.filter((f) => f.t === "typing").length < 50, "typing frames were relayed unchecked");
+  await alive(); a.close(); b.close();
+});
+await step("more than 5 sockets for one user in one room: the oldest are replaced", async () => {
+  const r = room(); const socks = [];
+  for (let i = 0; i < 7; i++) socks.push(await Client.join(api, alice, r));
+  await sleep(300);
+  assert.equal(socks.filter((s) => s.closed).length, 2, "expected exactly the 2 oldest to be closed");
+  assert.ok(!socks[6].closed); socks.forEach((s) => s.close());
+});
+await step("history paging can't be asked for more than the page limit", async () => {
+  const c = await Client.join(api, alice, room());
+  c.send({ t: "history.before", before_seq: 1e12, limit: 1e9 });
+  const p = await c.wait((f) => f.t === "history.page"); assert.ok(p.messages.length <= 100); c.close();
+});
+
+console.log("\n-- webhooks");
+let secret = null;
+try { secret = /^GH_WEBHOOK_SECRET\s*=\s*"?([^"\n]+)"?/m.exec(readFileSync(new URL("../server/.dev.vars", import.meta.url), "utf8"))?.[1] ?? null; } catch { /* no local secret */ }
+const hook = (body, { event = "pull_request", sig, raw = false, extra = {} } = {}) => {
+  const text = raw ? body : JSON.stringify(body);
+  const signature = sig ?? (secret ? "sha256=" + createHmac("sha256", secret).update(text).digest("hex") : "sha256=00");
+  return fetch(BASE + "/webhooks/github", { method: "POST", headers: { "Content-Type": "application/json", "X-GitHub-Event": event, "X-GitHub-Delivery": crypto.randomUUID(), "X-Hub-Signature-256": signature, ...extra }, body: text });
+};
+await step("missing or wrong signatures are refused", async () => {
+  assert.equal((await hook({ a: 1 }, { sig: "" })).status, 401);
+  assert.equal((await hook({ a: 1 }, { sig: "sha256=" + "0".repeat(64) })).status, 401);
+  assert.equal((await hook({ a: 1 }, { sig: "sha1=abc" })).status, 401);
+});
+await step("a payload over the size cap is refused before it is parsed", async () => {
+  const big = "x".repeat(2_100_000);
+  assert.equal((await hook(`{"pad":"${big}"}`, { raw: true })).status, 413);
+});
+if (!secret) console.log("   (no GH_WEBHOOK_SECRET in server/.dev.vars: skipping the signed-payload checks)");
+else {
+  await step("signed but malformed bodies: bad JSON, null, arrays, numbers → 400, never 500", async () => {
+    for (const raw of ["{nope", "null", "[]", "42", '"str"', ""]) assert.equal((await hook(raw, { raw: true })).status, 400, `body ${JSON.stringify(raw)}`);
+  });
+  await step("signed events with missing or hostile fields are ignored without errors", async () => {
+    for (const [event, body] of [["pull_request", {}], ["pull_request", { action: "opened", pull_request: null }], ["check_suite", { action: "completed", check_suite: "x" }],
+      ["member", { action: "removed" }], ["organization", { action: "member_removed", organization: {}, membership: {} }], ["pull_request_review", { action: [], review: 5 }],
+      ["unknown_event", { a: 1 }], ["ping", { zen: "x" }], ["", {}], ["pull_request", JSON.parse('{"__proto__":{"a":1},"action":"opened"}')]]) {
+      const r = await hook(body, { event }); assert.ok(r.status < 500, `${event} ${JSON.stringify(body).slice(0, 50)} → ${r.status}`);
+    }
+  });
+  await step("a replayed delivery does not create a second message", async () => {
+    const r = room(); const a = await Client.join(api, alice, r);
+    const body = { action: "opened", number: 7, repository: { id: 1, full_name: `${r.owner}/${r.repo}` }, sender: { login: "carol", id: 3 },
+      pull_request: { number: 7, title: "Replay", html_url: `https://github.com/${r.owner}/${r.repo}/pull/7`, user: { login: "carol", id: 3 }, merged: false, draft: false } };
+    const id = crypto.randomUUID();
+    for (let i = 0; i < 3; i++) await hook(body, { extra: { "X-GitHub-Delivery": id } });
+    await sleep(500);
+    const got = a.frames.filter((f) => f.t === "msg.new" && /Replay/.test(JSON.stringify(f)));
+    assert.equal(got.length, 1, `saw ${got.length} copies`); a.close();
+  });
+}
+
+console.log(`\n${n} passed, ${failed.length} failed`);
+if (failed.length) { console.error("failed:", failed.join(" | ")); process.exit(1); }

@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "./env";
 import { RoomDO, type TicketClaims } from "./room";
 export { RoomDO };
-import { signJWT, verifyJWT, randomToken, sha256Hex, encrypt, decrypt, hmacSha256Hex, timingSafeEqual } from "./crypto";
+import { signJWT, verifyJWTAny, randomToken, sha256Hex, encrypt, decryptAny, hmacSha256Hex, timingSafeEqual } from "./crypto";
 import { decideOrg, decideRepo, refineDenied, validOwner, validRepo, type RoomGrant } from "./authz";
 import { deviceStart, devicePoll, gh, refreshGithubToken } from "./github";
 import { PROTOCOL_VERSION } from "./protocol";
@@ -65,7 +65,7 @@ async function revokeFamily(env: Env, familyId: string) {
 
 async function requireUser(c: Context<any>, next: () => Promise<void>) {
   const h = c.req.header("Authorization") ?? "";
-  const claims = h.startsWith("Bearer ") ? await verifyJWT<AccessClaims>(h.slice(7), c.env.JWT_SECRET) : null;
+  const claims = h.startsWith("Bearer ") ? await verifyJWTAny<AccessClaims>(h.slice(7), jwtSecrets(c.env)) : null;
   if (!claims || claims.typ !== "access") return c.json({ error: "unauthorized" }, 401);
   c.set("user", claims);
   await next();
@@ -81,13 +81,23 @@ async function storeGithubToken(env: Env, userId: string, t: { access_token: str
     .bind(userId, await encrypt(t.access_token, env.TOKEN_ENC_KEY), t.refresh_token ? await encrypt(t.refresh_token, env.TOKEN_ENC_KEY) : null,
       t.expires_in ? Date.now() + t.expires_in * 1000 : null).run();
 }
+const jwtSecrets = (env: Env) => [env.JWT_SECRET, env.JWT_SECRET_PREV];
+const encKeys = (env: Env) => [env.TOKEN_ENC_KEY, env.TOKEN_ENC_KEY_PREV];
 /** A usable GitHub user token, refreshing it if (nearly) expired. null = user must sign in again. */
 async function githubTokenFor(env: Env, userId: string): Promise<string | null> {
   const row = await env.DB.prepare(`SELECT * FROM github_tokens WHERE user_id = ?`).bind(userId).first<any>();
   if (!row) return null;
-  if (!row.expires_at || row.expires_at - Date.now() > 60_000) return decrypt(row.access_enc, env.TOKEN_ENC_KEY);
+  if (!row.expires_at || row.expires_at - Date.now() > 60_000) {
+    const at = await decryptAny(row.access_enc, encKeys(env));
+    if (!at) return null;
+    if (at.keyIndex > 0) {                                        // encrypted with the previous key: move it to the current one
+      const rt0 = row.refresh_enc ? await decryptAny(row.refresh_enc, encKeys(env)) : null;
+      await storeGithubToken(env, userId, { access_token: at.plain, refresh_token: rt0?.plain, expires_in: row.expires_at ? Math.max(1, Math.round((row.expires_at - Date.now()) / 1000)) : undefined });
+    }
+    return at.plain;
+  }
   if (!row.refresh_enc || !env.GH_CLIENT_ID || !env.GH_CLIENT_SECRET) return null;
-  const rt = await decrypt(row.refresh_enc, env.TOKEN_ENC_KEY);
+  const rt = (await decryptAny(row.refresh_enc, encKeys(env)))?.plain ?? null;
   if (!rt) return null;
   const r = await refreshGithubToken(env.GH_CLIENT_ID, env.GH_CLIENT_SECRET, rt);
   if (!r.access_token) { await env.DB.prepare(`DELETE FROM github_tokens WHERE user_id = ?`).bind(userId).run(); return null; }
@@ -281,7 +291,7 @@ app.post("/rooms/image-upload", requireUser, async (c) => {
 });
 
 app.post("/img/up", async (c) => {
-  const claims = await verifyJWT<{ typ: string; room_id: string; sub: string }>(c.req.query("t") ?? "", c.env.JWT_SECRET);
+  const claims = await verifyJWTAny<{ typ: string; room_id: string; sub: string }>(c.req.query("t") ?? "", jwtSecrets(c.env));
   if (!claims || claims.typ !== "imgup") return c.json({ error: "unauthorized" }, 401);
   const lim = ipLimit(c, `imgput:${claims.sub}`, 20, 40); if (lim) return lim;
   if (Number(c.req.header("content-length") ?? 0) > LIMITS.imageMax) return c.json({ error: "too_large" }, 413);
@@ -304,7 +314,7 @@ app.post("/rooms/image-url", requireUser, async (c) => {
 });
 
 app.get("/img/get", async (c) => {
-  const claims = await verifyJWT<{ typ: string; room_id: string; id: string }>(c.req.query("t") ?? "", c.env.JWT_SECRET);
+  const claims = await verifyJWTAny<{ typ: string; room_id: string; id: string }>(c.req.query("t") ?? "", jwtSecrets(c.env));
   if (!claims || claims.typ !== "imgget" || !IMAGE_ID.test(claims.id)) return c.text("unauthorized", 401);
   const r = await roomStub(c.env, claims.room_id).fetch(new Request(`https://room/image/${claims.id}`));
   if (!r.ok) return c.text("not found", 404);
@@ -316,7 +326,7 @@ app.get("/ws", async (c) => {
   if (c.req.header("Upgrade") !== "websocket") return c.text("expected websocket", 426);
   if (Number(c.req.query("v") ?? PROTOCOL_VERSION) !== PROTOCOL_VERSION) return c.text("unsupported version", 426);
   const t = c.req.query("ticket");
-  const claims = t ? await verifyJWT<TicketClaims & { typ: string }>(t, c.env.JWT_SECRET) : null;
+  const claims = t ? await verifyJWTAny<TicketClaims & { typ: string }>(t, jwtSecrets(c.env)) : null;
   if (!claims || claims.typ !== "ticket") return c.text("unauthorized", 401);
   const stub = c.env.ROOM.get(c.env.ROOM.idFromName(claims.room_id));
   const h = new Headers(c.req.raw.headers);
@@ -325,14 +335,19 @@ app.get("/ws", async (c) => {
 });
 
 // ---- GitHub webhooks → hard revocation ---------------------------------------------------
+// GitHub allows payloads up to 25 MB; real events for the types we handle are a few KB. Anything near this is not one of ours.
+const WEBHOOK_MAX_BYTES = 2_000_000;
 app.post("/webhooks/github", async (c) => {
   const secret = c.env.GH_WEBHOOK_SECRET;
   if (!secret) return c.text("not configured", 501);
+  if (Number(c.req.header("content-length") ?? 0) > WEBHOOK_MAX_BYTES) return c.text("payload too large", 413);   // refuse before reading or hashing it
   const raw = await c.req.text();
+  if (raw.length > WEBHOOK_MAX_BYTES) return c.text("payload too large", 413);
   const sig = c.req.header("X-Hub-Signature-256") ?? "";
   if (!timingSafeEqual(sig, `sha256=${await hmacSha256Hex(secret, raw)}`)) return c.text("bad signature", 401);
   const ev = c.req.header("X-GitHub-Event");
   let p: any; try { p = JSON.parse(raw); } catch { return c.text("bad json", 400); }
+  if (!p || typeof p !== "object" || Array.isArray(p)) return c.text("bad json", 400);                         // "null", "[]", "42" parse fine but are not events
   const revokeIn = async (roomId: string, userId: string) => {
     await c.env.ROOM.get(c.env.ROOM.idFromName(roomId)).fetch(new Request("https://room/revoke", { method: "POST", body: JSON.stringify({ user_id: userId }) }));
   };
