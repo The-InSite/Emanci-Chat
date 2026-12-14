@@ -1,0 +1,24 @@
+# Copy to wrangler.toml (which is git-ignored) and fill in the two marked values.
+name = "herdr-chat"                      # becomes https://herdr-chat.<your-subdomain>.workers.dev
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "herdr-chat"
+database_id = "REPLACE-WITH-THE-ID-PRINTED-BY: npx wrangler d1 create herdr-chat"
+migrations_dir = "migrations"
+
+# Secrets are never written here. Set them with `npx wrangler secret put <NAME>`:
+#   JWT_SECRET, TOKEN_ENC_KEY, GH_CLIENT_SECRET, GH_WEBHOOK_SECRET   (see SELF-HOSTING.md)
+[vars]
+GH_CLIENT_ID = "REPLACE-WITH-YOUR-GITHUB-APP-CLIENT-ID"
+GH_APP_INSTALL_URL = "https://github.com/apps/REPLACE-WITH-YOUR-APP-SLUG/installations/new"

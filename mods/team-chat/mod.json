@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "Team Chat",
+  "focusable": true,
+  "overlay": {
+    "kind": "window",
+    "key": "team-chat",
+    "keep": true,
+    "width": 780,
+    "height": 560
+  },
+  "palette": [
+    {
+      "title": "Team Chat",
+      "command": "mod.open",
+      "args": { "name": "team-chat" },
+      "words": "chat team message slack github repo"
+    }
+  ]
+}

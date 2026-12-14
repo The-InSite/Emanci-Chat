@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdr Team Chat — UI mocks</title>
+<style>
+  :root { --page:#0b0d10; --pfg:#c9d1d9; --pmuted:#7d8590; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); color:var(--pfg); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:40px 24px 80px; }
+  h1 { font-size:22px; } .sub { color:var(--pmuted); margin:4px 0 32px; max-width:760px; }
+  section { margin-bottom:56px; }
+  section > h2 { font-size:15px; margin-bottom:2px; } section > p { color:var(--pmuted); font-size:13px; margin-bottom:14px; max-width:760px; }
+  .stage { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+
+  /* theme tokens (mirror herdr.theme()) */
+  .dark  { --background:#14171c; --surface:#1a1e25; --chrome:#1f242c; --raised:#272d37; --hover:#232932; --border:#2e3540; --foreground:#e6e9ee; --muted:#8b94a3; --accent:#6aa3ff; --accent-bg:rgba(106,163,255,.14); --ok:#3fb950; --warn:#d29922; --danger:#f85149; --onaccent:#0b1220; }
+  .light { --background:#ffffff; --surface:#f5f6f8; --chrome:#eceef2; --raised:#ffffff; --hover:#eef0f4; --border:#d9dde4; --foreground:#1c2128; --muted:#6a7380; --accent:#2f6fe4; --accent-bg:rgba(47,111,228,.12); --ok:#1f9d3a; --warn:#b07b00; --danger:#d1242f; --onaccent:#fff; }
+
+  .win { width:780px; height:560px; background:var(--background); color:var(--foreground); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; font-size:13px; line-height:20px; box-shadow:0 20px 50px rgba(0,0,0,.45); position:relative; }
+  .win.narrow { width:520px; height:560px; }
+  .hdr { height:40px; flex:none; background:var(--chrome); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; padding:0 12px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
+  .dot.warn { background:var(--warn); } .dot.off { background:var(--muted); }
+  .room { font-weight:600; }
+  .seg { display:flex; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:2px; height:26px; }
+  .seg span { font-size:12px; padding:0 10px; border-radius:4px; display:flex; align-items:center; gap:5px; color:var(--muted); }
+  .seg span.on { background:var(--raised); color:var(--foreground); box-shadow:0 0 0 1px var(--border); }
+  .badge { background:var(--accent); color:var(--onaccent); border-radius:9px; font-size:10px; font-weight:700; padding:0 5px; line-height:15px; }
+  .sp { flex:1; }
+  .ibtn { width:24px; height:24px; border-radius:5px; display:grid; place-items:center; color:var(--muted); font-size:13px; }
+  .ibtn:hover { background:var(--hover); }
+  .pill { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; padding:3px 8px; border-radius:6px; }
+  .body { flex:1; display:flex; min-height:0; }
+  .tl { flex:1; padding:8px 12px; overflow:hidden; display:flex; flex-direction:column; gap:2px; position:relative; }
+  .side { width:200px; flex:none; background:var(--surface); border-left:1px solid var(--border); padding:10px 0; }
+  .side h4 { font-size:10px; letter-spacing:.08em; color:var(--muted); padding:6px 12px 2px; font-weight:600; }
+  .person { height:28px; display:flex; align-items:center; gap:8px; padding:0 12px; font-size:12px; }
+  .person:hover { background:var(--hover); } .person .br { margin-left:auto; color:var(--muted); font:11px ui-monospace,Menlo,monospace; }
+  .person.off { color:var(--muted); }
+  .av { border-radius:50%; display:grid; place-items:center; font-weight:700; color:#fff; flex:none; }
+  .av.s18 { width:18px; height:18px; font-size:9px; } .av.s28 { width:28px; height:28px; font-size:12px; }
+  .msg { display:flex; gap:8px; padding:3px 6px; border-radius:6px; margin:0 -6px; position:relative; }
+  .msg:hover { background:var(--hover); }
+  .msg .meta { font-size:13px; } .msg .meta b { font-weight:600; } .msg .meta i { font-style:normal; font-size:11px; color:var(--muted); margin-left:6px; }
+  .msg.cont { padding-left:42px; margin-left:-6px; }
+  .actions { position:absolute; right:6px; top:-12px; background:var(--raised); border:1px solid var(--border); border-radius:6px; display:none; height:24px; }
+  .msg.hov .actions { display:flex; }
+  .actions span { width:24px; display:grid; place-items:center; color:var(--muted); font-size:12px; }
+  code { font:12px/18px ui-monospace,Menlo,monospace; background:var(--surface); padding:0 4px; border-radius:3px; }
+  .mention { background:var(--accent-bg); color:var(--accent); border-radius:4px; padding:0 3px; }
+  .mention.me { background:var(--accent); color:var(--onaccent); font-weight:600; }
+  .codeblock { background:var(--surface); border:1px solid var(--border); border-radius:6px; margin:4px 0; overflow:hidden; max-width:420px; }
+  .codeblock .cap { font:11px ui-monospace,Menlo,monospace; color:var(--muted); padding:3px 8px; border-bottom:1px solid var(--border); display:flex; gap:6px; }
+  .codeblock .cap b { color:var(--accent); font-weight:500; }
+  .codeblock pre { font:12px/18px ui-monospace,Menlo,monospace; padding:6px 8px; }
+  .k { color:var(--accent); } .c { color:var(--muted); }
+  .card { border:1px solid var(--border); border-left:3px solid var(--accent); background:var(--surface); border-radius:6px; padding:5px 10px; margin-top:4px; display:inline-flex; gap:8px; align-items:center; font-size:12px; }
+  .card .m { font-family:ui-monospace,Menlo,monospace; }
+  .div { display:flex; align-items:center; gap:10px; height:24px; font-size:11px; color:var(--muted); margin:4px 0; }
+  .div::before,.div::after { content:""; flex:1; height:1px; background:var(--border); }
+  .div.new { color:var(--accent); } .div.new::before,.div.new::after { background:var(--accent); opacity:.6; }
+  .jump { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); background:var(--raised); border:1px solid var(--border); border-radius:14px; height:28px; padding:0 12px; display:flex; align-items:center; font-size:12px; color:var(--accent); box-shadow:0 4px 12px rgba(0,0,0,.25); }
+  .typing { height:18px; font-size:11px; color:var(--muted); padding:0 14px; flex:none; }
+  .comp { flex:none; background:var(--chrome); border-top:1px solid var(--border); padding:8px 12px 10px; }
+  .chips { display:flex; gap:6px; margin-bottom:6px; }
+  .chip { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:0 8px; font-size:11px; display:flex; gap:6px; align-items:center; height:22px; }
+  .input { background:var(--background); border:1px solid var(--border); border-radius:8px; min-height:38px; padding:8px 10px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .input.focus { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-bg); color:var(--foreground); }
+  .input .tools { margin-left:auto; display:flex; gap:2px; }
+  .send { background:var(--accent); color:var(--onaccent); border-radius:6px; padding:0 10px; height:24px; font-size:12px; font-weight:600; display:flex; align-items:center; }
+  .send.dis { background:var(--hover); color:var(--muted); }
+  .pop { position:absolute; background:var(--raised); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.35); padding:4px; width:220px; }
+  .pop .it { height:28px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:5px; font-size:12px; }
+  .pop .it.sel { background:var(--accent-bg); } .pop .it small { margin-left:auto; color:var(--muted); font-size:11px; }
+  .banner { height:24px; flex:none; display:flex; align-items:center; justify-content:center; gap:8px; font-size:12px; background:var(--warn); color:#1a1300; font-weight:500; }
+  .center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center; padding:0 60px; }
+  .center h3 { font-size:16px; } .center p { color:var(--muted); max-width:380px; }
+  .btn { background:var(--accent); color:var(--onaccent); border-radius:6px; height:30px; padding:0 14px; display:inline-flex; align-items:center; font-weight:600; font-size:13px; }
+  .btn.sec { background:var(--raised); color:var(--foreground); border:1px solid var(--border); font-weight:500; }
+  .ucode { font:600 28px ui-monospace,Menlo,monospace; letter-spacing:.18em; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px 22px; }
+  .glyph { width:48px; height:48px; border-radius:12px; background:var(--accent-bg); color:var(--accent); display:grid; place-items:center; font-size:22px; }
+  .glyph.err { background:rgba(248,81,73,.14); color:var(--danger); }
+  .skel { display:flex; gap:8px; padding:6px 0; } .skel .c { width:28px; height:28px; border-radius:50%; background:var(--hover); flex:none; }
+  .skel .l { height:10px; border-radius:4px; background:var(--hover); margin:5px 0 8px; }
+  .toast { position:absolute; right:14px; bottom:14px; width:260px; background:var(--raised); border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:8px; padding:8px 10px; box-shadow:0 8px 24px rgba(0,0,0,.4); font-size:12px; }
+  .toast b { display:block; } .toast span { color:var(--muted); }
+  .kbd { font:11px ui-monospace,Menlo,monospace; background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:0 5px; color:var(--muted); }
+  .hint { color:var(--muted); font-size:12px; }
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.35); }
+  .menu { position:absolute; top:44px; right:12px; width:240px; }
+</style>
+</head>
+<body>
+<h1>Herdr Team Chat — UI mocks</h1>
+<p class="sub">Five mocks of the 780×560 floating window, built from the theme tokens in DESIGN.md. Static HTML approximating GPUI output; hover states forced on where useful.</p>
+
+<!-- ============ MOCK 1 ============ -->
+<section>
+  <h2>1 · Live room — dark theme (default)</h2>
+  <p>Repo room, 3 online, mention of me highlighted, unread divider, code block, file:line card, typing line, composer with a branch attachment chip.</p>
+  <div class="stage">
+  <div class="win dark">
+    <div class="hdr">
+      <span class="dot"></span><span class="room">herdr-app/herdr</span>
+      <div class="seg"><span class="on">Repo</span><span>Org <b class="badge">2</b></span></div>
+      <span class="sp"></span>
+      <span class="pill"><span class="dot" style="width:6px;height:6px"></span>3 online</span>
+      <span class="ibtn">⚙</span><span class="ibtn">✕</span>
+    </div>
+    <div class="body">
+      <div class="tl">
+        <div class="div">Today</div>
+        <div class="msg"><div class="av s28" style="background:#8e5bd9">A</div><div><div class="meta"><b style="color:#b794f4">ana</b><i>10:41</i></div>anyone looked at the flaky <code>ws_reconnect</code> test?</div></div>
+        <div class="msg hov"><div class="av s28" style="background:#2c8a6b">B</div><div>
+          <div class="meta"><b style="color:#5fd3a8">bo</b><i>10:42</i></div>
+          <span class="mention">@ana</span> yes — backoff is computed before the jitter clamp:
+          <div class="codeblock"><div class="cap"><b>rust</b> copy</div><pre><span class="k">let</span> t = backoff(n);   <span class="c">// no clamp</span>
+sleep(t + jitter()).<span class="k">await</span>;</pre></div>
+          <div class="card"><span>⌗</span><span class="m">src/net/ws.rs:142</span><span class="hint">@ 9f3c2a1</span></div>
+          <div class="actions"><span>↩</span><span>⧉</span></div>
+        </div></div>
+        <div class="msg cont">on <code>fix/ws-backoff</code>, PR up in a sec</div>
+        <div class="div new">New messages</div>
+        <div class="msg"><div class="av s28" style="background:#d9822b">Y</div><div><div class="meta"><b style="color:#f6ad55">you</b><i>10:50</i></div>nice, thanks!</div></div>
+        <div class="msg"><div class="av s28" style="background:#2b7bd9">C</div><div><div class="meta"><b style="color:#63b3ed">cy</b><i>10:52</i></div><span class="mention me">@you</span> can you review <span class="mention" style="background:var(--hover);color:var(--foreground)">herdr-app/herdr#412</span>?
+          <br><div class="card" style="border-left-color:var(--ok)"><span>⎇</span><span class="m">fix/ws-backoff</span><span class="hint">PR #412</span></div></div></div>
+      </div>
+      <div class="side">
+        <h4>ONLINE — 3</h4>
+        <div class="person"><span class="av s18" style="background:#8e5bd9">A</span>ana<span class="br">main</span></div>
+        <div class="person"><span class="av s18" style="background:#2c8a6b">B</span>bo<span class="br">fix/ws-backoff</span></div>
+        <div class="person"><span class="av s18" style="background:#d9822b">Y</span>you</div>
+        <h4 style="margin-top:8px">OFFLINE — 2</h4>
+        <div class="person off"><span class="av s18" style="background:#555">C</span>cy</div>
+        <div class="person off"><span class="av s18" style="background:#555">D</span>di</div>
+      </div>
+    </div>
+    <div class="typing">ana is typing…</div>
+    <div class="comp">
+      <div class="chips"><span class="chip">⎇ fix/ws-backoff <span class="muted">✕</span></span></div>
+      <div class="input focus">Looks good — approving now<span style="width:1px;height:16px;background:var(--accent)"></span>
+        <span class="tools"><span class="ibtn">⎇</span><span class="ibtn">⌗</span><span class="ibtn">⑂</span><span class="send">↵ Send</span></span></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ MOCK 2 ============ -->
+<section>
+  <h2>2 · Light theme, narrow window, mention picker + presence popover</h2>
+  <p>Below 640px the sidebar hides and presence moves to a header popover. Composer shows the <span class="kbd">@</span> picker. Same tokens, light values.</p>
+  <div class="stage">
+  <div class="win narrow light">
+    <div class="hdr">
+      <span class="dot"></span><span class="room">herdr-app/herdr</span>
+      <div class="seg"><span class="on">Repo</span><span>Org</span></div>
+      <span class="sp"></span>
+      <span class="pill" style="background:var(--hover)"><span class="dot" style="width:6px;height:6px"></span>3 online ▾</span>
+      <span class="ibtn">⚙</span>
+    </div>
+    <div class="body"><div class="tl">
+      <div class="div">Today</div>
+      <div class="msg"><div class="av s28" style="background:#8e5bd9">A</div><div><div class="meta"><b style="color:#7a3fd0">ana</b><i>10:41</i></div>shipping the release branch at 3pm</div></div>
+      <div class="msg"><div class="av s28" style="background:#2c8a6b">B</div><div><div class="meta"><b style="color:#1d7a5c">bo</b><i>10:44</i></div>I'll cut <code>v0.9.1</code> after CI is green</div></div>
+      <div class="msg"><div class="av s28" style="background:#2b7bd9">C</div><div><div class="meta"><b style="color:#1f63b8">cy</b><i>10:47</i></div>can someone take the <code>docs/</code> pass?</div></div>
+      <div class="pop" style="left:50px;bottom:6px"><div class="it sel"><span class="av s18" style="background:#8e5bd9">A</span>ana<small>online</small></div><div class="it"><span class="av s18" style="background:#2c8a6b">B</span>bo<small>online</small></div><div class="it"><span class="av s18" style="background:#555">D</span>di<small>offline</small></div></div>
+    </div></div>
+    <div class="pop menu" style="top:44px;right:46px;width:210px">
+      <div class="hint" style="padding:4px 8px;font-size:10px;letter-spacing:.08em">ONLINE — 3</div>
+      <div class="it"><span class="av s18" style="background:#8e5bd9">A</span>ana<small>main</small></div>
+      <div class="it"><span class="av s18" style="background:#2c8a6b">B</span>bo<small>fix/ws</small></div>
+      <div class="it"><span class="av s18" style="background:#d9822b">Y</span>you</div>
+    </div>
+    <div class="typing"></div>
+    <div class="comp"><div class="input focus">Hey <span class="mention">@a</span><span style="width:1px;height:16px;background:var(--accent)"></span><span class="tools"><span class="send dis">↵ Send</span></span></div></div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ MOCK 3 ============ -->
+<section>
+  <h2>3 · Sign-in: welcome → GitHub Device Flow</h2>
+  <p>Left: signed-out welcome. Right: device flow with the code copied to the clipboard and GitHub opened via <code style="background:#1a1e25">cx.open_url</code>; polling countdown shown.</p>
+  <div class="stage">
+  <div class="win dark" style="height:420px;width:480px">
+    <div class="hdr"><span class="dot off"></span><span class="room">Team Chat</span><span class="sp"></span><span class="ibtn">✕</span></div>
+    <div class="center">
+      <div class="glyph">💬</div>
+      <h3>Chat with the team on this repo</h3>
+      <p>Detected <b style="color:var(--foreground)">herdr-app/herdr</b>. Sign in with GitHub to join. Access follows your real repo permissions.</p>
+      <span class="btn">Sign in with GitHub</span>
+      <span class="hint">We never see your GitHub token or your code.</span>
+    </div>
+  </div>
+  <div class="win dark" style="height:420px;width:480px">
+    <div class="hdr"><span class="dot warn"></span><span class="room">Sign in</span><span class="sp"></span><span class="ibtn">✕</span></div>
+    <div class="center">
+      <p>Enter this code at <b style="color:var(--foreground)">github.com/login/device</b></p>
+      <div class="ucode">WDJB-MJHT</div>
+      <span class="btn">Copy code &amp; open GitHub</span>
+      <span class="hint">✓ Code copied · Waiting for approval… expires in 14:32</span>
+      <span class="btn sec">Cancel</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ MOCK 4 ============ -->
+<section>
+  <h2>4 · Access &amp; environment states</h2>
+  <p>The states that make private repos safe and failures understandable: no access, App not installed, no remote, session expired.</p>
+  <div class="stage">
+  <div class="win dark" style="height:300px;width:380px"><div class="hdr"><span class="dot off"></span><span class="room">acme/secret-repo</span></div>
+    <div class="center" style="gap:8px"><div class="glyph err">🔒</div><h3>No access</h3><p>You don't have access to <b>acme/secret-repo</b> on GitHub.</p><span class="btn sec">Retry</span></div></div>
+  <div class="win dark" style="height:300px;width:380px"><div class="hdr"><span class="dot off"></span><span class="room">acme/api</span></div>
+    <div class="center" style="gap:8px"><div class="glyph">⬡</div><h3>Team Chat isn't installed on acme</h3><p>An org admin needs to install the GitHub App before private repos can chat.</p><div style="display:flex;gap:8px"><span class="btn">Open install page</span><span class="btn sec">Copy link</span></div></div></div>
+  <div class="win dark" style="height:300px;width:380px"><div class="hdr"><span class="dot off"></span><span class="room">my-project</span></div>
+    <div class="center" style="gap:8px"><div class="glyph">⎇</div><h3>No GitHub remote</h3><p>Add one to join a team room.</p><code style="padding:4px 8px">git remote add origin git@github.com:owner/repo.git</code><span class="btn sec">Copy command</span></div></div>
+  <div class="win light" style="height:300px;width:380px"><div class="hdr"><span class="dot off"></span><span class="room">Team Chat</span></div>
+    <div class="center" style="gap:8px"><div class="glyph">⏱</div><h3>Session expired</h3><p>Sign in again to keep chatting. Your drafts are saved.</p><span class="btn">Sign in with GitHub</span></div></div>
+  </div>
+</section>
+
+<!-- ============ MOCK 5 ============ -->
+<section>
+  <h2>5 · Loading, reconnecting, empty room, mention toast</h2>
+  <p>Skeleton history while connecting; amber banner with a queued send while reconnecting; empty-room onboarding; and a Herdr toast when the window is closed.</p>
+  <div class="stage">
+  <div class="win dark" style="height:400px;width:380px">
+    <div class="hdr"><span class="dot warn"></span><span class="room">herdr-app/herdr</span><span class="sp"></span><span class="hint">Connecting…</span></div>
+    <div class="body"><div class="tl" style="padding-top:12px">
+      <div class="skel"><div class="c"></div><div style="flex:1"><div class="l" style="width:90px"></div><div class="l" style="width:85%"></div></div></div>
+      <div class="skel"><div class="c"></div><div style="flex:1"><div class="l" style="width:60px"></div><div class="l" style="width:60%"></div></div></div>
+      <div class="skel"><div class="c"></div><div style="flex:1"><div class="l" style="width:100px"></div><div class="l" style="width:92%"></div><div class="l" style="width:40%"></div></div></div>
+      <div class="skel"><div class="c"></div><div style="flex:1"><div class="l" style="width:70px"></div><div class="l" style="width:70%"></div></div></div>
+    </div></div>
+    <div class="comp"><div class="input">Message herdr…</div></div>
+  </div>
+
+  <div class="win dark" style="height:400px;width:380px">
+    <div class="hdr"><span class="dot warn"></span><span class="room">herdr-app/herdr</span><span class="sp"></span><span class="pill">3 online</span></div>
+    <div class="banner">Reconnecting… retry in 4s</div>
+    <div class="body"><div class="tl">
+      <div class="msg"><div class="av s28" style="background:#8e5bd9">A</div><div><div class="meta"><b style="color:#b794f4">ana</b><i>10:41</i></div>deploying staging now</div></div>
+      <div class="msg" style="opacity:.6"><div class="av s28" style="background:#d9822b">Y</div><div><div class="meta"><b style="color:#f6ad55">you</b><i>🕒 sending…</i></div>ok, I'll hold off merging</div></div>
+      <div class="msg"><div class="av s28" style="background:#d9822b">Y</div><div><div class="meta"><b style="color:#f6ad55">you</b><i style="color:var(--danger)">Failed</i></div>and rolling back if smoke fails <span style="color:var(--accent);font-size:12px">Retry · Delete</span></div></div>
+      <div class="jump">↓ 2 new messages</div>
+    </div></div>
+    <div class="comp"><div class="input focus">Type a message…</div></div>
+  </div>
+
+  <div class="win dark" style="height:400px;width:380px">
+    <div class="hdr"><span class="dot"></span><span class="room">herdr-app</span><div class="seg"><span>Repo</span><span class="on">Org</span></div></div>
+    <div class="center" style="gap:8px"><div class="glyph">👋</div><h3>No messages yet</h3><p>Say hi to your team. Try:</p>
+      <div style="text-align:left;font-size:12px;line-height:24px"><span class="kbd">@</span> mention a teammate<br><span class="kbd">/branch</span> share your branch<br><span class="kbd">/here</span> share file:line<br><span class="kbd">/pr</span> share a pull request</div></div>
+    <div class="comp"><div class="input">Message herdr-app…</div></div>
+  </div>
+
+  <div class="win dark" style="height:400px;width:380px;background:#0f1216">
+    <div class="center" style="color:var(--muted)"><p>(Window closed — you're working in a terminal pane)</p></div>
+    <div class="toast"><b>cy in herdr-app/herdr</b><span>@you can you review #412?</span><div class="hint" style="margin-top:4px">Click to open · <span class="kbd">⌘⇧U</span></div></div>
+  </div>
+  </div>
+</section>
+</body>
+</html>

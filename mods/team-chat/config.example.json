@@ -1,0 +1,5 @@
+{
+  "serverUrl": "https://herdr-chat.YOUR-SUBDOMAIN.workers.dev",
+  "notifyMode": "mentions",
+  "sharePresenceBranch": false
+}
