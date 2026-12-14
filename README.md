@@ -1,6 +1,6 @@
-<img src="assets/icon-256.png" alt="Emanci Chat" width="96" align="right">
+<p align="center"><img src="assets/icon-256.png" alt="Emanci Chat" width="112"></p>
 
-# Emanci Chat for Herdr
+<h1 align="center">Emanci Chat for Herdr</h1>
 
 Real-time chat for the people working on the same GitHub repository, inside the Herdr App. The room is found automatically from the
 Git remote of the space you're in, and access follows your real GitHub permissions, so private repos stay private.
