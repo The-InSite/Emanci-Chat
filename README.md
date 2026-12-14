@@ -43,6 +43,12 @@ Open it from the command palette (**Team Chat**), or add a key such as `"cmd-shi
   `/file` reads only files tracked by Git in the repo you're in, and only when you ask. Your sign-in tokens never leave your machine except to your own server.
 - **Your layout**: **Dock** makes a copy of the `main` layout named `main-chat`. It never edits `main`.
 
+## Security notes
+- Messages are **not end-to-end encrypted**: whoever runs the server can read its rooms. Pick a host you trust, or run your own.
+- Sign-in is GitHub's device flow. Only enter a code that your own Herdr window just showed you, and check that the page names this app.
+- `/term` and `/code` show the text for review first and warn about common credential patterns. The check can miss things, so read before you send.
+- Install a tagged release rather than `main`, and read the diff before you update. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
 ## Limits
 - Without Dock, the chat only runs while its window is open, so a closed window gets no notifications.
 - Rooms are repository rooms; there is no org-wide or direct-message room yet.

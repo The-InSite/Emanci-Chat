@@ -40,7 +40,7 @@ export default class TeamChat extends View {
   init(_props, cx) {
     this.cfg = { ...DEFAULTS };
     // One file for every copy (window, resized window, dock): Herdr's localStorage is separate per props.
-    this.store = new SharedStore({ path: `${appHome()}/data/team-chat/shared.json`, read: (p) => readTextFile(p), write: (p, t, e) => writeTextFile(p, t, e) });
+    this.store = new SharedStore({ path: `${appHome()}/data/team-chat/shared.json`, read: (p) => readTextFile(p), write: (p, t, e) => writeTextFile(p, t, e), secure: (p) => exec("chmod", ["600", p]).catch(() => {}) });  // holds the sign-in tokens: owner-only
     this.api = new Api(this.store, () => this.cfg.serverUrl);
     this.avatarDirty = false; this.profile = null; this.mention = null;
     this.hoverSeq = null; this.pickerSeq = null; this.replyTo = null; this.editing = null; this.confirmDeleteSeq = null; this.ghMode = "all"; this.docked = !props()?.overlay; this.demoMsgs = []; this.review = null; this.expandedCode = new Set(); this.copiedKey = null;

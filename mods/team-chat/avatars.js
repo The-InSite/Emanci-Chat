@@ -1,6 +1,7 @@
 // Avatar cache. Herdr draws images only from files under ~/.config/herdr-app, so avatars are
 // downloaded (once per GitHub account, kept across sessions) into mods/team-chat/avatars/.
 // Pure helpers are exported for tests; `AvatarCache` does the I/O through injected functions.
+import { curlGuard } from "./net-safe.js";
 
 const HOST = "https://avatars.githubusercontent.com/";
 
@@ -46,7 +47,7 @@ export class AvatarCache {
     if ((await this.run("test", ["-s", file])).code === 0) return true;
     if (!this.madeDir) { await this.run("mkdir", ["-p", this.dir]); this.madeDir = true; }
     const tmp = `${file}.part`;
-    const r = await this.run("curl", ["-fsSL", "--max-filesize", "1000000", "-m", "15", "-o", tmp, avatarFetchUrl(key)]);
+    const r = await this.run("curl", ["-fsSL", ...curlGuard(avatarFetchUrl(key)), "--max-filesize", "1000000", "-m", "15", "-o", tmp, avatarFetchUrl(key)]);
     if (r.code !== 0) { await this.run("rm", ["-f", tmp]); return false; }
     return (await this.run("mv", ["-f", tmp, file])).code === 0;
   }

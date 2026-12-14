@@ -28,6 +28,22 @@ function ipLimit(c: Context, name: string, cap: number, perMin: number): Respons
   return wait ? c.json({ error: "rate_limited", retry_after_ms: wait }, 429, { "Retry-After": String(Math.ceil(wait / 1000)) }) : null;
 }
 
+// Cross-instance limiter for unauthenticated endpoints: a fixed one-minute window per (name, ip) counted in D1,
+// so an attacker spreading requests over many Worker instances still hits one shared counter.
+async function globalLimit(c: Context, name: string, perMin: number): Promise<Response | null> {
+  const ip = c.req.header("cf-connecting-ip") ?? "local";
+  const win = Math.floor(Date.now() / 60_000);
+  try {
+    const row = await c.env.DB.prepare(
+      `INSERT INTO rate_limits (k, win, n) VALUES (?, ?, 1)
+       ON CONFLICT(k) DO UPDATE SET n = CASE WHEN win = excluded.win THEN n + 1 ELSE 1 END, win = excluded.win
+       RETURNING n`).bind(`${name}:${ip}`, win).first() as { n: number } | null;
+    if (Math.random() < 0.01) await c.env.DB.prepare(`DELETE FROM rate_limits WHERE win < ?`).bind(win - 5).run();
+    if (row && row.n > perMin) return c.json({ error: "rate_limited", retry_after_ms: 60_000 }, 429, { "Retry-After": "60" });
+  } catch { /* table missing or D1 hiccup: fall back to the per-instance limiter only */ }
+  return null;
+}
+
 app.get("/health", (c) => c.json({ ok: true, v: PROTOCOL_VERSION }));
 
 // ---- sessions -----------------------------------------------------------------------------
@@ -54,6 +70,7 @@ async function requireUser(c: Context<any>, next: () => Promise<void>) {
   await next();
 }
 
+const isLoopbackHost = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
 const isDev = (env: Env, userId: string) => env.DEV_AUTH === "1" && userId.startsWith("dev:");
 
 // ---- GitHub tokens at rest ---------------------------------------------------------------
@@ -79,7 +96,7 @@ async function githubTokenFor(env: Env, userId: string): Promise<string | null> 
 
 // ---- auth routes -------------------------------------------------------------------------
 app.post("/auth/device/start", async (c) => {
-  const lim = ipLimit(c, "dstart", 10, 10); if (lim) return lim;
+  const lim = ipLimit(c, "dstart", 10, 10) ?? await globalLimit(c, "dstart", 20); if (lim) return lim;
   if (!c.env.GH_CLIENT_ID) return c.json({ error: "not_configured" }, 501);
   const r = await deviceStart(c.env.GH_CLIENT_ID);
   if (!r.device_code) return c.json({ error: "github_error" }, 502);
@@ -87,7 +104,7 @@ app.post("/auth/device/start", async (c) => {
 });
 
 app.post("/auth/device/poll", async (c) => {
-  const lim = ipLimit(c, "dpoll", 30, 60); if (lim) return lim;
+  const lim = ipLimit(c, "dpoll", 30, 60) ?? await globalLimit(c, "dpoll", 60); if (lim) return lim;
   if (!c.env.GH_CLIENT_ID) return c.json({ error: "not_configured" }, 501);
   const { device_code } = await c.req.json<{ device_code?: string }>().catch(() => ({} as any));
   if (typeof device_code !== "string" || device_code.length > 200) return c.json({ error: "invalid_request" }, 400);
@@ -104,7 +121,8 @@ app.post("/auth/device/poll", async (c) => {
 });
 
 app.post("/auth/dev/login", async (c) => {
-  if (c.env.DEV_AUTH !== "1") return c.json({ error: "not_found" }, 404);
+  // Two locks: the setting AND a loopback request. A DEV_AUTH=1 left on a deployed Worker must not let anyone sign in as anyone.
+  if (c.env.DEV_AUTH !== "1" || !isLoopbackHost(new URL(c.req.url).hostname)) return c.json({ error: "not_found" }, 404);
   const { login } = await c.req.json<{ login?: string }>().catch(() => ({} as any));
   if (!validOwner(login)) return c.json({ error: "invalid_request" }, 400);
   const user = { id: `dev:${login.toLowerCase()}`, login, avatar: "" };
@@ -113,7 +131,7 @@ app.post("/auth/dev/login", async (c) => {
 });
 
 app.post("/auth/refresh", async (c) => {
-  const lim = ipLimit(c, "refresh", 30, 30); if (lim) return lim;
+  const lim = ipLimit(c, "refresh", 30, 30) ?? await globalLimit(c, "refresh", 60); if (lim) return lim;
   const { refresh } = await c.req.json<{ refresh?: string }>().catch(() => ({} as any));
   if (typeof refresh !== "string" || refresh.length > 200) return c.json({ error: "unauthorized" }, 401);
   const row = await c.env.DB.prepare(`SELECT * FROM sessions WHERE refresh_hash = ?`).bind(await sha256Hex(refresh)).first<any>();

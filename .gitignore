@@ -8,3 +8,4 @@ mods/team-chat/images/
 mods/team-chat/gpui-kit.d.ts
 mods/team-chat/jsconfig.json
 .DS_Store
+private/

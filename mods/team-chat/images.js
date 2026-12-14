@@ -1,6 +1,7 @@
 // Screenshots and photos. Herdr draws images only from files under ~/.config/herdr-app, so every image
 // lives in mods/team-chat/images/ — staged (before sending) and downloaded (after). Pure helpers are
 // unit-tested; the classes take injected `run(cmd, args) -> {code, stdout}` so no test touches the OS.
+import { curlGuard } from "./net-safe.js";
 
 const IMAGE_ID = /^[0-9a-f]{32}$/;
 export const MAX_BYTES = 1_450_000;        // the server accepts 1.5 MB; leave headroom
@@ -100,7 +101,7 @@ export class ImageStore {
     const url = await this.getUrl(target, att.id);
     if (typeof url !== "string" || !url.startsWith("https://") && !url.startsWith("http://localhost")) return false;
     const tmp = `${file}.part`;
-    const r = await this.run("curl", ["-fsSL", "--max-filesize", "2000000", "-m", "30", "-o", tmp, url]);
+    const r = await this.run("curl", ["-fsSL", ...curlGuard(url), "--max-filesize", "2000000", "-m", "30", "-o", tmp, url]);
     if (r.code !== 0) { await this.run("rm", ["-f", tmp]); return false; }
     return (await this.run("mv", ["-f", tmp, file])).code === 0;
   }
