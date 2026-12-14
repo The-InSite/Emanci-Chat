@@ -6,7 +6,7 @@ import { detectRoom, roomKey } from "./remote.js";
 import { Api } from "./api.js";
 import { AvatarCache } from "./avatars.js";
 import { ImageStore, MAX_STAGED, fit, humanSize, mimeOf, normalizeImage, clipboardImage } from "./images.js";
-import { parseCommand, parseFileArg, sliceLines, extractRefs, RefCache, tailLines, headLines, fenced, splitFences, findSecrets } from "./refs.js";
+import { parseCommand, parseFileArg, sliceLines, extractRefs, RefCache, tailLines, headLines, fenced, splitFences, findSecrets, plainTrackedFile } from "./refs.js";
 import { mentionQuery, rankCandidates, mentionEdit } from "./mention.js";
 import { Connection } from "./connection.js";
 import { SIZES, withDock, hasDock, DOCK_ID, DOCK_LAYOUT, SAFE_SPOT } from "./dock.js";
@@ -491,10 +491,13 @@ export default class TeamChat extends View {
       const git = (args) => exec("git", args, o).catch(() => ({ code: 1, stdout: "" }));
       const remote = await detectRoom(exec, o.cwd, o.on);
       if (remote.status !== "ok" || roomKey(remote.remote) !== roomKey({ owner: this.rs.room?.owner, repo: this.rs.room?.repo })) continue;
-      const [root, rel, sha] = await Promise.all([git(["rev-parse", "--show-toplevel"]), git(["ls-files", "--full-name", "--", ref.path]), git(["rev-parse", "--short=7", "HEAD"])]);
-      const relPath = rel.stdout.split("\n")[0].trim();
+      const [root, rel, sha] = await Promise.all([git(["rev-parse", "--show-toplevel"]), git(["ls-files", "-s", "--full-name", "--", `:(literal)${ref.path}`]), git(["rev-parse", "--short=7", "HEAD"])]);
+      const tracked = plainTrackedFile(rel.stdout);                      // symlinks and submodules are refused: they can point outside the repo
+      const relPath = tracked?.path;
       if (root.code !== 0 || !relPath) continue;                      // not tracked here: nothing safe to link to
-      const text = await readTextFile(`${root.stdout.trim()}/${relPath}`, { on: o.on }).catch(() => null);
+      const abs = `${root.stdout.trim()}/${relPath}`;
+      if ((await exec("test", ["-L", abs], o).catch(() => ({ code: 1 }))).code === 0) continue;   // the checkout was swapped for a link after commit
+      const text = await readTextFile(abs, { on: o.on }).catch(() => null);
       const snippet = text == null ? null : sliceLines(text, ref.line, ref.end ?? ref.line);
       if (snippet == null) continue;
       const sha7 = /^[0-9a-f]{7}$/.test(sha.stdout.trim()) ? sha.stdout.trim() : undefined;

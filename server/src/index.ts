@@ -1,3 +1,4 @@
+import { createAuthorizer } from "./access";
 import { Hono, type Context } from "hono";
 import type { Env } from "./env";
 import { RoomDO, type TicketClaims } from "./room";
@@ -166,43 +167,17 @@ app.delete("/me", requireUser, async (c) => {
 });
 
 // ---- room tickets ------------------------------------------------------------------------
-const grantCache = new Map<string, { at: number; grant: RoomGrant }>();
+const authorizer = (env: Env) => createAuthorizer({ gh, tokenFor: (id) => githubTokenFor(env, id), now: Date.now, minPublic: env.PUBLIC_REPO_MIN_PERMISSION });
+// One authorizer per isolate keeps its short cache; rebuilt only if the env object identity changes (never in practice).
+let cachedAuth: { env: Env; fn: ReturnType<typeof createAuthorizer> } | null = null;
 
-async function authorize(env: Env, userId: string, kind: string, owner: string, repo?: string): Promise<RoomGrant> {
+async function authorize(env: Env, userId: string, kind: string, owner: string, repo?: string, opts: { fresh?: boolean } = {}): Promise<RoomGrant> {
   if (isDev(env, userId)) {
     const display = kind === "org" ? owner : `${owner}/${repo}`;
     return { ok: true, roomId: `${kind}:dev-${display.toLowerCase()}`, kind: kind as "repo" | "org", owner, repo, display };
   }
-  const key = `${userId}|${kind}|${owner}|${repo}`.toLowerCase();
-  const hit = grantCache.get(key);
-  if (hit && Date.now() - hit.at < 60_000) return hit.grant;
-
-  const token = await githubTokenFor(env, userId);
-  if (!token) return { ok: false, code: "token_expired" };
-  let grant: RoomGrant;
-  if (kind === "org") {
-    const [o, m] = await Promise.all([gh(`/orgs/${owner}`, token), gh(`/user/memberships/orgs/${owner}`, token)]);
-    grant = decideOrg(o, m);
-  } else {
-    const r = await gh(`/repos/${owner}/${repo}`, token);
-    let orgMember: boolean | undefined;
-    if (r.status === 200 && r.body?.private === false && r.body?.owner?.type === "Organization") {
-      orgMember = (await gh(`/user/memberships/orgs/${owner}`, token)).body?.state === "active";
-    }
-    grant = decideRepo(r, { orgMember, minPublic: env.PUBLIC_REPO_MIN_PERMISSION });
-  }
-  if (!grant.ok) {
-    // Only say "app not installed" when the caller can see the org itself; otherwise keep the
-    // generic answer so the existence of private repos is not leaked.
-    const inst = await gh(`/user/installations`, token);
-    const logins: string[] = (inst.body?.installations ?? []).map((i: any) => String(i.account?.login ?? ""));
-    if (inst.status === 200 && refineDenied(owner, logins) === "app_not_installed" && (await gh(`/orgs/${owner}`, token)).status === 200) {
-      grant = { ok: false, code: "app_not_installed" };
-    }
-  }
-  grantCache.set(key, { at: Date.now(), grant });
-  if (grantCache.size > 2000) grantCache.clear();
-  return grant;
+  if (!cachedAuth || cachedAuth.env !== env) cachedAuth = { env, fn: authorizer(env) };
+  return cachedAuth.fn(userId, kind as "repo" | "org", owner, repo, opts);
 }
 
 app.post("/rooms/ticket", requireUser, async (c) => {
@@ -210,7 +185,7 @@ app.post("/rooms/ticket", requireUser, async (c) => {
   const lim = ipLimit(c, `ticket:${u.sub}`, 30, 30); if (lim) return lim;
   const b = await c.req.json<{ kind?: string; owner?: string; repo?: string }>().catch(() => ({} as any));
   if ((b.kind !== "repo" && b.kind !== "org") || !validOwner(b.owner) || (b.kind === "repo" && !validRepo(b.repo))) return c.json({ error: "invalid_frame" }, 400);
-  const grant = await authorize(c.env, u.sub, b.kind, b.owner, b.repo);
+  const grant = await authorize(c.env, u.sub, b.kind, b.owner, b.repo, { fresh: true });
   if (!grant.ok) {
     const body: Record<string, unknown> = { error: grant.code };
     if (grant.code === "app_not_installed" && c.env.GH_APP_INSTALL_URL) body.install_url = c.env.GH_APP_INSTALL_URL;
@@ -322,7 +297,7 @@ app.post("/rooms/image-url", requireUser, async (c) => {
   const b = await c.req.json<{ kind?: string; owner?: string; repo?: string; id?: string }>().catch(() => ({} as any));
   if ((b.kind !== "repo" && b.kind !== "org") || !validOwner(b.owner) || (b.kind === "repo" && !validRepo(b.repo)) || typeof b.id !== "string" || !IMAGE_ID.test(b.id))
     return c.json({ error: "invalid_frame" }, 400);
-  const grant = await authorize(c.env, u.sub, b.kind, b.owner, b.repo);   // membership is re-checked every time
+  const grant = await authorize(c.env, u.sub, b.kind, b.owner, b.repo);   // membership re-checked (cached up to 60 s; the signed link is good for 10 min)
   if (!grant.ok) return c.json({ error: grant.code }, grant.code === "token_expired" ? 401 : 403);
   const t = await signJWT({ typ: "imgget", room_id: grant.roomId, id: b.id }, c.env.JWT_SECRET, 600);
   return c.json({ url: `${new URL(c.req.url).origin}/img/get?t=${t}` });

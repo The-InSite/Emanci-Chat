@@ -178,3 +178,14 @@ export function headLines(text, maxChars = 3600) {
   const at = t.lastIndexOf("\n", maxChars);
   return { text: at > 0 ? t.slice(0, at) : t.slice(0, maxChars - 1) + "…", cut: true };
 }
+
+/**
+ * First entry of `git ls-files -s --full-name` output → { mode, path }, or null when it is missing or is not a plain file.
+ * Mode 120000 is a symlink and 160000 a submodule: reading those would follow a link out of the repo (e.g. to ~/.ssh).
+ */
+export function plainTrackedFile(stdout) {
+  const line = String(stdout ?? "").split("\n")[0];
+  const m = /^(\d{6}) [0-9a-f]{40,64} \d\t(.+)$/.exec(line);
+  if (!m) return null;
+  return m[1] === "100644" || m[1] === "100755" ? { mode: m[1], path: m[2] } : null;
+}
