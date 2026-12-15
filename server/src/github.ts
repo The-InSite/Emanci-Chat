@@ -8,7 +8,9 @@ export async function deviceStart(clientId: string, f: F = fetch) {
   const r = await f("https://github.com/login/device/code", {
     method: "POST", headers: { ...UA, "Content-Type": "application/json" }, body: JSON.stringify({ client_id: clientId }),
   });
-  return r.json() as Promise<any>;
+  const text = await r.text();
+  try { return JSON.parse(text) as any; }
+  catch { return { error: `http_${r.status}`, error_description: text.replace(/\s+/g, " ").slice(0, 120) }; }   // an HTML or empty answer: say what it was
 }
 
 export async function devicePoll(clientId: string, deviceCode: string, f: F = fetch) {
