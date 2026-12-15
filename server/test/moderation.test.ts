@@ -50,4 +50,20 @@ describe("moderation log", () => {
     pruneRoom(sql, NOW);
     expect((db.prepare(`SELECT user_id FROM blocks ORDER BY user_id`).all() as any[]).map((x) => x.user_id)).toEqual(["active", "banned", "forever"]);
   });
+  it("drops reports after the retention window, keeps recent ones", () => {
+    const db = new DatabaseSync(":memory:");
+    const sql: Sql = { exec: (q, ...b) => { const rows = /^\s*select/i.test(q) ? (db.prepare(q).all(...b) as any[]) : (db.prepare(q).run(...b), []); return { toArray: () => rows }; } };
+    for (const s of ROOM_SCHEMA) sql.exec(s);
+    const NOW = 1_800_000_000_000, DAY = 86_400_000;
+    const add = db.prepare(`INSERT INTO reports (ts, seq, reporter_id, reporter_login, target_id, target_login, reason, excerpt) VALUES (?, ?, 'a', 'a', 'b', 'b', 'spam', 'x')`);
+    add.run(NOW - 31 * DAY, 1); add.run(NOW - DAY, 2);
+    pruneRoom(sql, NOW);
+    expect((db.prepare(`SELECT seq FROM reports`).all() as any[]).map((r) => r.seq)).toEqual([2]);
+  });
+  it("one person can report a message only once", () => {
+    const db = new DatabaseSync(":memory:");
+    for (const s of ROOM_SCHEMA) db.exec(s);
+    const ins = db.prepare(`INSERT OR IGNORE INTO reports (ts, seq, reporter_id, reporter_login, target_id, target_login, reason, excerpt) VALUES (1, 7, ?, 'x', 'b', 'b', 'spam', 'x')`);
+    expect(ins.run("a").changes).toBe(1); expect(ins.run("a").changes).toBe(0); expect(ins.run("c").changes).toBe(1);
+  });
 });

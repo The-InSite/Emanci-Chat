@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, reconnectDelay, nextAction, shouldNotify, mentionsMe, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, isMuted, muteLabel, blockFor, modEventText, EDIT_WINDOW_MS, showMessage, demoEvents } from "../../mods/team-chat/chat-state.js";
+import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, reconnectDelay, nextAction, shouldNotify, mentionsMe, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, isMuted, muteLabel, blockFor, modEventText, groupReports, modLogText, EDIT_WINDOW_MS, showMessage, demoEvents } from "../../mods/team-chat/chat-state.js";
 import * as P from "../../mods/team-chat/protocol.js";
 
 const ME = { user_id: "dev:me", login: "me", avatar: "" };
@@ -277,4 +277,30 @@ test("being removed ends the session instead of reconnecting", () => {
 });
 test("mute labels read naturally", () => {
   assert.match(muteLabel(0), /until a moderator unmutes you/); assert.match(muteLabel(Date.now() + 3600_000), /^until /);
+});
+
+test("reports reach moderators, group by message, and disappear when resolved", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome({ me: { ...ME, mod: true }, reports: [{ id: 1, ts: 10, seq: 5, reporter: "ana", target_id: "u2", target: "bob", reason: "spam", excerpt: "buy now" }] }));
+  applyFrame(rs, { t: "report.new", report: { id: 2, ts: 20, seq: 5, reporter: "cy", target_id: "u2", target: "bob", reason: "abusive", excerpt: "buy now" } });
+  applyFrame(rs, { t: "report.new", report: { id: 2, ts: 20, seq: 5, reporter: "cy", target_id: "u2", target: "bob", reason: "abusive", excerpt: "buy now" } });   // a repeat is ignored
+  applyFrame(rs, { t: "report.new", report: { id: 3, ts: 30, seq: 9, reporter: "ana", target_id: "u3", target: "dee", reason: "other", excerpt: "x" } });
+  const g = groupReports(rs.reports);
+  assert.equal(g.length, 2); assert.equal(g[0].seq, 9);                                   // newest message first
+  assert.deepEqual(g[1].reporters, ["cy", "ana"]); assert.deepEqual(g[1].reasons.sort(), ["abusive", "spam"]); assert.deepEqual(g[1].ids.sort(), [1, 2]);
+  applyFrame(rs, { t: "report.resolved", ids: [1, 2], by: "maria" });
+  assert.equal(groupReports(rs.reports).length, 1);
+});
+test("a successful report tells the reporter; the log and its sentences", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome());
+  applyFrame(rs, { t: "report.ok", seq: 3 }); assert.equal(rs.error.code, "reported");
+  applyFrame(rs, { t: "mod.log", entries: [{ ts: 1, actor: "maria", action: "mute", target: "bob" }] }); assert.equal(rs.modLog.length, 1);
+  assert.equal(modLogText({ actor: "maria", action: "mute", target: "bob" }), "maria muted bob");
+  assert.equal(modLogText({ actor: "maria", action: "remove", target: "bob" }), "maria removed bob from the room");
+  assert.equal(modLogText({ actor: "maria", action: "dismiss_report" }), "maria dismissed a report");
+  assert.match(modLogText({ actor: "maria", action: "something_new", target: "bob" }), /maria/);       // unknown actions still read
+});
+test("report reasons match the server's", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../../server/src/protocol.ts", import.meta.url), "utf8");
+  assert.match(src, new RegExp(`REPORT_REASONS = \\[${P.REPORT_REASONS.map((r) => `"${r}"`).join(", ")}\\]`));
 });

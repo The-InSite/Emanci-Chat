@@ -2,7 +2,7 @@ import { ROOM_SCHEMA } from "./schema";
 import { pruneRoom, deleteMessageImages } from "./retention";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
-import { CLOSE, LIMITS, PROTOCOL_VERSION, REACTIONS, type ErrorCode } from "./protocol";
+import { CLOSE, LIMITS, PROTOCOL_VERSION, REACTIONS, REPORT_REASONS, type ErrorCode } from "./protocol";
 import type { RoomEvent } from "./ghevents";
 import { EDIT_WINDOW_MS, TokenBucket, replySnippet, UserLimiter, extractMentions, parseStatus, shownStatus, sniffImage, imageWithinLimits, validateAttachments, validateBody, type Action, type Status } from "./engine";
 
@@ -223,6 +223,9 @@ export class RoomDO extends DurableObject<Env> {
       case "msg.edit": return this.onEdit(ws, a, f);
       case "msg.delete": return this.onDelete(ws, a, f);
       case "react": return this.onReact(ws, a, f);
+      case "msg.report": return this.onReport(ws, a, f);
+      case "mod.resolve": return this.onResolve(ws, a, f);
+      case "mod.log": return this.onModLog(ws, a);
       case "mod.mute": case "mod.unmute": case "mod.remove": case "mod.restore": return this.onMod(ws, a, f);
       case "typing":
         if (this.limited(ws, a.uid, "typing", false)) return;
@@ -281,6 +284,7 @@ export class RoomDO extends DurableObject<Env> {
       room: { id: m.room_id, kind: m.kind, owner: m.owner, repo: m.repo },
       me: { user_id: a.uid, login: a.login, avatar: a.avatar, mod: a.mod, muted_until: a.mod ? undefined : this.mutedUntil(a.uid) ?? undefined },
       blocks: a.mod ? this.activeBlocks() : undefined,
+      reports: a.mod ? this.openReports() : undefined,
       head_seq: head, last_read_seq: me?.last_read_seq ?? 0, members, online: this.onlineList(), backlog: this.rows(rows), gap,
     });
     if (!wasOnline && !pendingLeave && this.presenceOf(a.uid)) this.broadcast({ t: "presence.join", ...this.presenceOf(a.uid) }, ws);
@@ -397,10 +401,61 @@ export class RoomDO extends DurableObject<Env> {
     deleteMessageImages(sql, r.seq, r.author_id);                                             // the pictures go with the message
     sql.exec(`UPDATE messages SET deleted = 1, body = '', ctx = '[]', mentions = '[]' WHERE seq = ?`, r.seq);
     sql.exec(`DELETE FROM reactions WHERE seq = ?`, r.seq);
+    this.resolveReportsFor(r.seq, own ? "the author" : a.login);
     if (own) return this.broadcast({ t: "msg.deleted", seq: r.seq });
     sql.exec(`INSERT INTO mod_log (ts, actor_id, actor_login, action, target_seq, target_id, target_login) VALUES (?, ?, ?, 'delete', ?, ?, ?)`,
       Date.now(), a.uid, a.login, r.seq, r.author_id, r.author_login);
     this.broadcast({ t: "msg.deleted", seq: r.seq, by: a.login });                          // everyone can see it was a moderator, and who
+  }
+
+  private broadcastMods(obj: unknown) {
+    const s = JSON.stringify(obj);
+    for (const w of this.ctx.getWebSockets()) { const x = this.att(w); if (x?.hello && x.mod) { try { w.send(s); } catch { /* ignore */ } } }
+  }
+  private openReports() {
+    return this.ctx.storage.sql.exec(`SELECT id, ts, seq, reporter_login AS reporter, target_id, target_login AS target, reason, excerpt FROM reports WHERE resolved_at IS NULL ORDER BY ts DESC LIMIT 50`).toArray();
+  }
+  /** Reports about a message are done once the message is gone. */
+  private resolveReportsFor(seq: number, by: string) {
+    const sql = this.ctx.storage.sql;
+    const ids = (sql.exec(`SELECT id FROM reports WHERE seq = ? AND resolved_at IS NULL`, seq).toArray() as any[]).map((x) => x.id);
+    if (!ids.length) return;
+    sql.exec(`UPDATE reports SET resolved_by = ?, resolved_at = ? WHERE seq = ? AND resolved_at IS NULL`, by, Date.now(), seq);
+    this.broadcastMods({ t: "report.resolved", ids, by });
+  }
+
+  /** msg.report {seq, reason}: anyone in the room can flag someone else's message for the moderators. */
+  private onReport(ws: WebSocket, a: Att, f: any) {
+    if (this.limited(ws, a.uid, "report")) return;
+    if (!Number.isInteger(f.seq) || typeof f.reason !== "string" || !(REPORT_REASONS as readonly string[]).includes(f.reason)) return this.err(ws, "invalid_frame");
+    const sql = this.ctx.storage.sql;
+    const msg = sql.exec(`SELECT seq, author_id, author_login, body, deleted FROM messages WHERE seq = ?`, f.seq).toArray()[0] as any;
+    if (!msg || msg.deleted || msg.author_id === a.uid || String(msg.author_id).startsWith("system:")) return this.err(ws, "invalid_frame");
+    const excerpt = String(msg.body).replace(/\s+/g, " ").slice(0, 200);
+    const row = sql.exec(`INSERT OR IGNORE INTO reports (ts, seq, reporter_id, reporter_login, target_id, target_login, reason, excerpt) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, ts`,
+      Date.now(), msg.seq, a.uid, a.login, msg.author_id, msg.author_login, f.reason, excerpt).toArray()[0] as any;
+    if (!row) return this.err(ws, "duplicate");                                  // you already reported this message
+    this.send(ws, { t: "report.ok", seq: msg.seq });
+    this.broadcastMods({ t: "report.new", report: { id: row.id, ts: row.ts, seq: msg.seq, reporter: a.login, target_id: msg.author_id, target: msg.author_login, reason: f.reason, excerpt } });
+  }
+
+  /** mod.resolve {id}: dismiss a report without touching the message. */
+  private onResolve(ws: WebSocket, a: Att, f: any) {
+    if (this.limited(ws, a.uid, "edit")) return;
+    if (!a.mod) return this.err(ws, "not_moderator");
+    if (!Number.isInteger(f.id)) return this.err(ws, "invalid_frame");
+    const sql = this.ctx.storage.sql;
+    const r = sql.exec(`UPDATE reports SET resolved_by = ?, resolved_at = ? WHERE id = ? AND resolved_at IS NULL RETURNING seq`, a.login, Date.now(), f.id).toArray()[0] as any;
+    if (!r) return this.err(ws, "invalid_frame");
+    sql.exec(`INSERT INTO mod_log (ts, actor_id, actor_login, action, target_seq) VALUES (?, ?, ?, 'dismiss_report', ?)`, Date.now(), a.uid, a.login, r.seq);
+    this.broadcastMods({ t: "report.resolved", ids: [f.id], by: a.login });
+  }
+
+  /** mod.log: the latest moderator actions, newest first. */
+  private onModLog(ws: WebSocket, a: Att) {
+    if (this.limited(ws, a.uid, "history")) return;
+    if (!a.mod) return this.err(ws, "not_moderator");
+    this.send(ws, { t: "mod.log", entries: this.ctx.storage.sql.exec(`SELECT ts, actor_login AS actor, action, target_login AS target, target_seq AS seq FROM mod_log ORDER BY id DESC LIMIT 50`).toArray() });
   }
 
   private activeBlocks() {

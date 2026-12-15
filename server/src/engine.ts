@@ -112,6 +112,7 @@ const SPEC = {
   history: { cap: 10, perSec: 1 },
   react: { cap: 20, perSec: 1 },
   read: { cap: 20, perSec: 2 },       // every `read` frame is a database write
+  report: { cap: 5, perSec: 5 / 600 },
 } as const;
 export type Action = keyof typeof SPEC;
 

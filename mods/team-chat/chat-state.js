@@ -2,6 +2,33 @@
 
 function setBlock(rs, b) { rs.blocks = [...rs.blocks.filter((x) => x.user_id !== b.user_id), b]; }
 
+export const REPORT_LABEL = { spam: "Spam", abusive: "Abusive", private_info: "Private info", other: "Other" };
+
+/** Open reports grouped by message, newest first: one card per message however many people flagged it. */
+export function groupReports(reports) {
+  const by = new Map();
+  for (const r of reports) {
+    const g = by.get(r.seq) ?? { seq: r.seq, target: r.target, target_id: r.target_id, excerpt: r.excerpt, ts: r.ts, reporters: [], reasons: [], ids: [] };
+    g.reporters.push(r.reporter); if (!g.reasons.includes(r.reason)) g.reasons.push(r.reason); g.ids.push(r.id); g.ts = Math.max(g.ts, r.ts);
+    by.set(r.seq, g);
+  }
+  return [...by.values()].sort((a, b) => b.ts - a.ts);
+}
+
+/** A moderation log row as a sentence. */
+export function modLogText(e) {
+  const t = e.target ? ` ${e.target}` : "";
+  switch (e.action) {
+    case "delete": return `${e.actor} deleted a message by${t}`;
+    case "mute": return `${e.actor} muted${t}`;
+    case "unmute": return `${e.actor} unmuted${t}`;
+    case "remove": return `${e.actor} removed${t} from the room`;
+    case "restore": return `${e.actor} let${t} back into the room`;
+    case "dismiss_report": return `${e.actor} dismissed a report`;
+    default: return `${e.actor}: ${e.action}${t}`;
+  }
+}
+
 /** One line for the room about what a moderator just did. */
 export function modEventText(f) {
   const who = f.target?.login ?? "someone", by = f.by ?? "a moderator";
@@ -35,6 +62,8 @@ export function createRoomState() {
     hasMore: false,
     loadingHistory: false,
     error: null,
+    reports: [],             // moderators only: open reports, newest first
+    modLog: null,            // moderators only: latest actions, loaded when the log is opened
     blocks: [],              // moderators only: [{user_id, login, kind: "mute"|"ban", until}] kept up to date by mod.event
   };
 }
@@ -67,7 +96,7 @@ export function applyFrame(rs, f, now = Date.now()) {
       rs.room = f.room; rs.me = f.me; rs.members = f.members; rs.headSeq = f.head_seq;
       rs.lastReadSeq = Math.max(rs.lastReadSeq, f.last_read_seq ?? 0);
       rs.online = new Map(f.online.map((p) => [p.user_id, p]));
-      rs.typing.clear(); rs.error = null; rs.blocks = Array.isArray(f.blocks) ? f.blocks : [];
+      rs.typing.clear(); rs.error = null; rs.blocks = Array.isArray(f.blocks) ? f.blocks : []; rs.reports = Array.isArray(f.reports) ? f.reports : [];
       if (f.gap) { rs.messages = [...f.backlog].sort(bySeq); rs.hasMore = f.backlog.length >= 50; }
       else for (const m of f.backlog) upsert(rs.messages, m);
       // anything we queued while offline is resent by the caller; keep pending as is
@@ -98,6 +127,10 @@ export function applyFrame(rs, f, now = Date.now()) {
       if (f.code === "muted" && rs.me) rs.me.muted_until = Number.isInteger(f.until) ? f.until : 0;
       break;
     }
+    case "report.ok": rs.error = { code: "reported", at: now }; break;
+    case "report.new": if (f.report && !rs.reports.some((r) => r.id === f.report.id)) rs.reports = [f.report, ...rs.reports]; break;
+    case "report.resolved": rs.reports = rs.reports.filter((r) => !(f.ids ?? []).includes(r.id)); break;
+    case "mod.log": rs.modLog = Array.isArray(f.entries) ? f.entries : []; break;
     case "you.muted": if (rs.me) rs.me.muted_until = Number.isInteger(f.until) ? f.until : 0; events.push({ type: "mod", text: "A moderator muted you" }); break;
     case "you.unmuted": if (rs.me) delete rs.me.muted_until; events.push({ type: "mod", text: "A moderator unmuted you" }); break;
     case "mod.event": {

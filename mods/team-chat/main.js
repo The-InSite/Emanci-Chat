@@ -14,9 +14,9 @@ import { curlGuard, isFetchableUrl, isImageId, isDeviceUri, isGithubUrl, openGit
 import { inviteTeammate, inviteOwner } from "./invite.js";
 import { SharedStore } from "./store.js";
 import { DEFAULTS, loadConfig } from "./config.js";
-import { isMuted, muteLabel, blockFor, createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
+import { isMuted, muteLabel, blockFor, groupReports, modLogText, REPORT_LABEL, createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
 import { prepareMarkdown, linkRefs } from "./markdown.js";
-import { LIMITS, REACTIONS } from "./protocol.js";
+import { LIMITS, REACTIONS, REPORT_REASONS } from "./protocol.js";
 
 const HEADER_H = 40;
 const SIDEBAR_W = 200;
@@ -45,7 +45,7 @@ export default class TeamChat extends View {
     this.store = new SharedStore({ path: `${appHome()}/data/team-chat/shared.json`, read: (p) => readTextFile(p), write: (p, t, e) => writeTextFile(p, t, e), secure: (p) => exec("chmod", ["600", p]).catch(() => {}) });  // holds the sign-in tokens: owner-only
     this.api = new Api(this.store, () => this.cfg.serverUrl);
     this.avatarDirty = false; this.profile = null; this.mention = null;
-    this.hoverSeq = null; this.pickerSeq = null; this.replyTo = null; this.editing = null; this.confirmDeleteSeq = null; this.confirmRemove = null; this.ghMode = "all"; this.docked = !props()?.overlay; this.demoMsgs = []; this.review = null; this.expandedCode = new Set(); this.copiedKey = null;
+    this.hoverSeq = null; this.pickerSeq = null; this.replyTo = null; this.editing = null; this.confirmDeleteSeq = null; this.confirmRemove = null; this.reportSeq = null; this.modPane = null; this.ghMode = "all"; this.docked = !props()?.overlay; this.demoMsgs = []; this.review = null; this.expandedCode = new Set(); this.copiedKey = null;
     this.status = "active"; this.statusMenu = false; this.staged = []; this.sending = false;
     const imgDir = `${appHome()}/mods/team-chat/images`;
     this.imgDir = imgDir;
@@ -654,7 +654,7 @@ export default class TeamChat extends View {
       else if (this.pickerSeq !== null) this.pickerSeq = null; else this.replyTo = null;
       cx.notify(); cx.stop_propagation(); return;
     }
-    if (e.key === "escape") { if (this.profile) { this.profile = null; cx.notify(); } else if (!this.docked) closeOverlay(props()?.overlay); cx.stop_propagation(); }
+    if (e.key === "escape") { if (this.modPane) { this.modPane = null; cx.notify(); } else if (this.profile) { this.profile = null; cx.notify(); } else if (!this.docked) closeOverlay(props()?.overlay); cx.stop_propagation(); }
     else if (mod && e.key === "\\") { this.sidebarOpen = !this.sidebarOpen; cx.notify(); }
   }
 
@@ -670,6 +670,7 @@ export default class TeamChat extends View {
   openProfile(u, cx) {
     if (!this.target) return;
     const target = this.target; const id = u.user_id;
+    this.modPane = null;
     this.profile = { user_id: id, login: u.login, avatar: u.avatar, state: "loading" };
     cx.notify();
     cx.spawn(async (cx) => {
@@ -724,6 +725,38 @@ export default class TeamChat extends View {
             .child(small("tc-mremove-yes", "Remove", act({ t: "mod.remove" }), true))
             .child(small("tc-mremove-no", "Cancel", (_e, cx) => { this.confirmRemove = null; cx.notify(); }))
         : h_flex().gap(6).child(small("tc-mremove", "Remove from room…", (_e, cx) => { this.confirmRemove = p.user_id; cx.notify(); }))));
+  }
+
+  /** Moderators: open reports (one card per message) and the log of what moderators did. */
+  modPaneView(t) {
+    const tab = this.modPane, rs = this.rs;
+    const groups = groupReports(rs.reports);
+    const tabBtn = (id, label, key) => div().id(id).px(8).h(22).rounded(5).items_center().cursor_pointer().text_size(11).font_semibold()
+      .bg(tab === key ? t.raised : "transparent").text_color(tab === key ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.modPane = key; if (key === "log") this.conn?.send({ t: "mod.log" }); cx.notify(); }).child(label);
+    const small = (id, label, onClick, danger = false) => h_flex().id(id).h(24).px(8).items_center().rounded(5).cursor_pointer().text_size(11).font_semibold()
+      .bg(danger ? t.blocked : t.raised).text_color(danger ? "#ffffff" : t.foreground).when(!danger, (e) => e.border_1().border_color(t.border)).hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
+    const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return v_flex().w(PROFILE_W + 60).flex_none().bg(t.surface).border_l_1().border_color(t.border).id("modpane").overflow_y_scrollbar()
+      .child(h_flex().h(32).px(12).gap(4).items_center().child(div().text_size(10).font_semibold().text_color(t.muted).mr(6).child("MODERATION"))
+        .child(tabBtn("tc-mtab-r", `Reports${groups.length ? ` (${groups.length})` : ""}`, "reports")).child(tabBtn("tc-mtab-l", "Log", "log")).child(div().flex_1())
+        .child(div().id("tc-mpclose").size(22).rounded(5).items_center().justify_center().text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.modPane = null; cx.notify(); }).child(div().pt(2).text_size(12).child("✕"))))
+      .when(tab === "reports", (el) => el.child(v_flex().px(12).pb(12).gap(10)
+        .when(groups.length === 0, (e) => e.child(div().text_size(12).text_color(t.muted).child("No open reports.")))
+        .children(groups.map((g) => v_flex().id(`rg-${g.seq}`).gap(4).p(8).rounded(6).border_1().border_color(t.border).bg(t.background)
+          .child(div().text_size(12).font_semibold().text_color(t.foreground).child(`${g.target} · ${g.reasons.map((r) => REPORT_LABEL[r] ?? r).join(", ")}`))
+          .child(div().text_size(12).text_color(t.muted).child(g.excerpt ? `“${g.excerpt}”` : "(no text)"))
+          .child(div().text_size(10).text_color(t.dim).child(`Reported by ${[...new Set(g.reporters)].join(", ")} · ${hhmm(g.ts)}`))
+          .child(h_flex().gap(6).pt(2)
+            .child(small(`rgd-${g.seq}`, "Delete message", (_e, cx) => { this.conn?.send({ t: "msg.delete", seq: g.seq }); cx.notify(); }, true))
+            .child(small(`rgm-${g.seq}`, "Mute 1 hour", (_e, cx) => { this.conn?.send({ t: "mod.mute", user_id: g.target_id, minutes: 60 }); cx.notify(); }))
+            .child(small(`rgx-${g.seq}`, "Dismiss", (_e, cx) => { for (const id of g.ids) this.conn?.send({ t: "mod.resolve", id }); cx.notify(); })))))))
+      .when(tab === "log", (el) => el.child(v_flex().px(12).pb(12).gap(6)
+        .when(rs.modLog === null, (e) => e.child(div().text_size(12).text_color(t.muted).child("Loading…")))
+        .when(Array.isArray(rs.modLog) && rs.modLog.length === 0, (e) => e.child(div().text_size(12).text_color(t.muted).child("Nothing yet.")))
+        .children((rs.modLog ?? []).map((e, i) => h_flex().id(`ml-${i}`).gap(8).text_size(12)
+          .child(div().w(52).flex_none().text_color(t.dim).child(hhmm(e.ts))).child(div().flex_1().min_w(0).text_color(t.foreground).child(modLogText(e)))))))
   }
 
   button(t, id, label, primary, onClick) {
@@ -896,7 +929,7 @@ export default class TeamChat extends View {
           .when(mine, (el) => el.bg(t.selected).rounded(4).px(4))
           .child(this.bodyView(t, m, md));
     const live = m.seq != null && !m.deleted && !pendingState;
-    const hovered = live && (this.hoverSeq === m.seq || this.pickerSeq === m.seq || this.confirmDeleteSeq === m.seq);
+    const hovered = live && (this.hoverSeq === m.seq || this.pickerSeq === m.seq || this.confirmDeleteSeq === m.seq || this.reportSeq === m.seq);
     const me = this.rs.me?.user_id;
     const chips = live ? reactionChips(m, this.rs.me?.user_id, REACTIONS) : [];
     return h_flex().id(`m-${m.seq ?? m.client_id}`).gap(8).px(6).py(grouped ? 1 : 4).rounded(6)
@@ -933,6 +966,12 @@ export default class TeamChat extends View {
             .child(m.author.user_id === me ? "Delete this message?" : `Remove ${m.author.login}'s message as a moderator?`)
             .child(div().id(`dy-${m.seq}`).px(8).h(20).rounded(5).items_center().cursor_pointer().bg(t.blocked).text_color("#ffffff").on_click((_e, cx) => this.deleteMessage(m.seq, cx)).child("Delete"))
             .child(div().id(`dn-${m.seq}`).px(8).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.confirmDeleteSeq = null; cx.notify(); }).child("Cancel"))
+        : this.reportSeq === m.seq
+        ? h_flex().gap(4).flex_none().items_center().flex_wrap().text_size(11).text_color(t.muted)
+            .child("Report as")
+            .children(REPORT_REASONS.map((r) => div().id(`rp-${m.seq}-${r}`).px(8).h(20).rounded(5).items_center().cursor_pointer().bg(t.raised).hover((s) => s.opacity(0.85)).text_color(t.foreground)
+              .on_click((_e, cx) => { this.conn?.send({ t: "msg.report", seq: m.seq, reason: r }); this.reportSeq = null; cx.notify(); }).child(REPORT_LABEL[r])))
+            .child(div().id(`rpn-${m.seq}`).px(8).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.reportSeq = null; cx.notify(); }).child("Cancel"))
         : h_flex().gap(2).flex_none().items_start().text_size(11).text_color(t.muted)
         .child(div().id(`ra-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
           .on_click((_e, cx) => this.startReply(m, cx)).child("Reply"))
@@ -941,7 +980,9 @@ export default class TeamChat extends View {
         .when(canEdit(m, me), (e2) => e2.child(div().id(`re-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
           .on_click((_e, cx) => this.startEdit(m, cx)).child("Edit")))
         .when(canDelete(m, me, this.rs.me?.mod === true), (e2) => e2.child(div().id(`rd-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.blocked))
-          .on_click((_e, cx) => { this.confirmDeleteSeq = m.seq; this.pickerSeq = null; cx.notify(); }).child("Delete")))))
+          .on_click((_e, cx) => { this.confirmDeleteSeq = m.seq; this.pickerSeq = null; cx.notify(); }).child("Delete")))
+        .when(m.author.user_id !== me && !m.system && Boolean(me), (e2) => e2.child(div().id(`rrp-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.blocked))
+          .on_click((_e, cx) => { this.reportSeq = m.seq; this.pickerSeq = null; cx.notify(); }).child("Report")))))
   }
 
   failText(p) {
@@ -998,6 +1039,9 @@ export default class TeamChat extends View {
       .child(label(`ONLINE — ${online.length}`)).children(online.map((p) => person(p, true)))
       .when(offline.length > 0, (el) => el.child(label(`OFFLINE — ${offline.length}`)).children(offline.slice(0, 80).map((p) => person(p, false, true))))
       .child(div().flex_1())
+      .when(this.rs.me?.mod === true, (el) => el.child(h_flex().id("tc-modopen").h(28).px(12).gap(6).items_center().text_size(11).text_color(this.rs.reports.length ? t.working : t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
+        .on_click((_e, cx) => { this.profile = null; this.modPane = "reports"; cx.notify(); })
+        .child(this.rs.reports.length ? `Moderation · ${groupReports(this.rs.reports).length} reported` : "Moderation")))
       .when(Boolean(inviteTeammate(this.target?.owner, this.target?.repo)), (el) => el.child(h_flex().id("tc-invite").h(28).px(12).gap(6).items_center().text_size(11).text_color(t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
         .on_click((_e, cx) => { cx.write_to_clipboard(inviteTeammate(this.target.owner, this.target.repo)); this.inviteCopied = true; cx.notify(); })
         .child(this.inviteCopied ? "Invite copied. Paste it anywhere." : "Invite a teammate (copy message)")))
@@ -1055,6 +1099,8 @@ export default class TeamChat extends View {
 
   errorText(e) {
     switch (e.code) {
+      case "reported": return "Reported. A moderator will take a look";
+      case "duplicate": return "You already reported that message";
       case "muted": return `You're muted ${muteLabel(e.until ?? this.rs.me?.muted_until ?? 0)}`;
       case "target_is_moderator": return "Moderators can't be muted or removed";
       case "not_moderator": return "Only maintainers and admins can do that";
@@ -1150,8 +1196,9 @@ export default class TeamChat extends View {
       .when(Boolean(banner), (el) => el.child(banner))
       .child(h_flex().flex_1().min_h(0)
         .child(this.rs.status === "connecting" && !this.rs.messages.length ? this.skeleton(t) : this.timeline(t, null))
-        .when(showSide && this.rs.status !== "connecting" && !this.profile, (el) => el.child(this.sidebar(t)))
-        .when(Boolean(this.profile), (el) => el.child(this.profilePane(t))))
+        .when(showSide && this.rs.status !== "connecting" && !this.profile && !this.modPane, (el) => el.child(this.sidebar(t)))
+        .when(Boolean(this.profile) && !this.modPane, (el) => el.child(this.profilePane(t)))
+        .when(this.modPane !== null && this.rs.me?.mod === true, (el) => el.child(this.modPaneView(t))))
       .child(this.composer(t));
   }
 }

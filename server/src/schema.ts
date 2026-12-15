@@ -22,5 +22,7 @@ export const ROOM_SCHEMA: string[] = [
   `CREATE TABLE IF NOT EXISTS mod_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, actor_id TEXT NOT NULL, actor_login TEXT NOT NULL, action TEXT NOT NULL, target_seq INTEGER, target_id TEXT, target_login TEXT)`,
   // kind "mute": cannot post until `until` (0 = until a moderator unmutes). kind "ban": removed from the room until restored.
   `CREATE TABLE IF NOT EXISTS blocks (user_id TEXT PRIMARY KEY, login TEXT NOT NULL, kind TEXT NOT NULL, until INTEGER NOT NULL DEFAULT 0, by_login TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, seq INTEGER NOT NULL, reporter_id TEXT NOT NULL, reporter_login TEXT NOT NULL,
+      target_id TEXT NOT NULL, target_login TEXT NOT NULL, reason TEXT NOT NULL, excerpt TEXT NOT NULL, resolved_by TEXT, resolved_at INTEGER, UNIQUE (seq, reporter_id))`,
   `CREATE TABLE IF NOT EXISTS reactions (seq INTEGER NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (seq, user_id, emoji))`,
 ];

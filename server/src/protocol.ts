@@ -20,6 +20,9 @@ export const LIMITS = {
   imageRoomMax: 200000000, // bytes of images stored per room
 } as const;
 
+// Why someone reports a message: a fixed list, so a report cannot carry arbitrary text from the reporter.
+export const REPORT_REASONS = ["spam", "abusive", "private_info", "other"] as const;
+
 // Reactions are a fixed set so a client can't smuggle arbitrary text through them.
 export const REACTIONS = ["👍", "👎", "❤️", "🎉", "😄", "👀", "✅", "🚀"] as const;
 

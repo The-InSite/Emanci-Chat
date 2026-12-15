@@ -3,7 +3,8 @@
 ## Unreleased
 - Moderation: people GitHub lists as maintainers or admins of a repo (or admins of an org) can delete other people's messages. The removal is shown as "removed by moderator <name>" and recorded in a moderation log (90 days). Needs a server deploy and a mod reload; no migration (the log table is created on first use).
 - Moderation: moderators can also mute a person for 1 hour or 24 hours (the server also accepts 10 minutes, 7 days or until unmuted) and remove them from the room, from the person's profile. A muted person can read but not post, react, edit or upload; a removed person is disconnected and gets no new connection until restored. Moderators can't be muted or removed. Needs a server deploy and a mod reload; no migration.
-- Tests: `scripts/abuse.mjs` now checks moderation (37 checks).
+- Reports: anyone can report someone else's message (spam, abusive, private info, other; once per message, rate limited). Moderators see open reports grouped by message in a new Moderation pane (sidebar) with Delete message, Mute 1 hour and Dismiss, plus a log of what moderators did. Reports and log entries are kept 30 and 90 days. Needs a server deploy and a mod reload; no migration.
+- Tests: `scripts/abuse.mjs` now checks moderation and reports (42 checks) and exits by itself when done.
 
 ## 1.1.0 - 2026-12-14
 Server: deploy with `wrangler deploy`; run `wrangler d1 migrations apply` if you haven't applied `0002_rate_limits.sql`. Mod: restart Herdr or switch layouts once.

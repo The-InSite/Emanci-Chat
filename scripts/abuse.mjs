@@ -293,6 +293,59 @@ console.log("\n-- moderation");
     const put = await fetch(up.url, { method: "POST", headers: { "Content-Type": "image/png" }, body: png });
     assert.equal(put.status, 403, `muted upload gave ${put.status}`); m.close(); a.close();
   });
+  const trio = async () => ({ mm: await mkMod(), aa: await mkUser("ann"), bb: await mkUser("ben") });
+  await step("anyone can report someone else's message; only moderators hear about it", async () => {
+    const { mm, aa, bb } = await trio(); const r = room(); const m = await Client.join(api, mm, r), a = await Client.join(api, aa, r), b = await Client.join(api, bb, r);
+    const seq = await send(b, "  spammy   message\n with   gaps  " + "x".repeat(400));
+    a.send({ t: "msg.report", seq, reason: "spam" });
+    assert.equal((await a.wait((f) => f.t === "report.ok")).seq, seq);
+    const rep = (await m.wait((f) => f.t === "report.new")).report;
+    assert.equal(rep.reason, "spam"); assert.equal(rep.seq, seq); assert.ok(rep.reporter.startsWith("ann-")); assert.ok(rep.target.startsWith("ben-"));
+    assert.ok(rep.excerpt.length <= 200 && !/\s{2}/.test(rep.excerpt), "excerpt not capped or not tidied");
+    await new Promise((r2) => setTimeout(r2, 300));
+    assert.ok(!b.frames.some((f) => f.t === "report.new") && !a.frames.some((f) => f.t === "report.new"), "a report leaked to ordinary members");
+    m.close(); a.close(); b.close();
+  });
+  await step("you cannot report your own message, a missing one, a deleted one, or use an odd reason; and not twice", async () => {
+    const { aa, bb } = await trio(); const cc = await mkUser("cat"); const r = room();
+    const a = await Client.join(api, aa, r), b = await Client.join(api, bb, r), c = await Client.join(api, cc, r);
+    const mine = await send(a, "mine"); const theirs = await send(b, "theirs"); const gone = await send(b, "will be deleted");
+    b.send({ t: "msg.delete", seq: gone }); await a.wait((f) => f.t === "msg.deleted" && f.seq === gone);
+    for (const f of [{ seq: mine, reason: "spam" }, { seq: 99999, reason: "spam" }, { seq: gone, reason: "spam" }, { seq: theirs, reason: "because" }]) {
+      a.send({ t: "msg.report", ...f }); assert.equal((await a.wait(isErr)).code, "invalid_frame", JSON.stringify(f));
+    }
+    for (const f of [{ seq: theirs, reason: { a: 1 } }, { seq: "x", reason: "spam" }]) { c.send({ t: "msg.report", ...f }); assert.equal((await c.wait(isErr)).code, "invalid_frame", JSON.stringify(f)); }
+    c.send({ t: "msg.report", seq: theirs, reason: "other" }); await c.wait((f) => f.t === "report.ok");
+    c.send({ t: "msg.report", seq: theirs, reason: "spam" }); assert.equal((await c.wait(isErr)).code, "duplicate");
+    c.close();
+    a.close(); b.close();
+  });
+  await step("moderators get open reports in the welcome; deleting the message or dismissing resolves them", async () => {
+    const { mm, aa, bb } = await trio(); const r = room(); let m = await Client.join(api, mm, r); const a = await Client.join(api, aa, r), b = await Client.join(api, bb, r);
+    const s1 = await send(b, "one"), s2 = await send(b, "two");
+    a.send({ t: "msg.report", seq: s1, reason: "abusive" }); a.send({ t: "msg.report", seq: s2, reason: "spam" });
+    const first = (await m.wait((f) => f.t === "report.new")).report, second = (await m.wait((f) => f.t === "report.new")).report;
+    m.close(); m = await Client.join(api, mm, r); assert.equal(m.welcome.reports.length, 2); const bj = await Client.join(api, bb, r); assert.equal(bj.welcome.reports, undefined); bj.close();
+    m.send({ t: "msg.delete", seq: s1 }); const gone = await m.wait((f) => f.t === "report.resolved"); assert.deepEqual(gone.ids, [first.id]);
+    m.send({ t: "mod.resolve", id: second.id }); assert.deepEqual((await m.wait((f) => f.t === "report.resolved")).ids, [second.id]);
+    m.send({ t: "mod.resolve", id: second.id }); assert.equal((await m.wait(isErr)).code, "invalid_frame");     // already done
+    a.send({ t: "mod.resolve", id: first.id }); assert.equal((await a.wait(isErr)).code, "not_moderator");
+    m.close(); a.close(); b.close();
+  });
+  await step("the moderation log lists what moderators did, for moderators only", async () => {
+    const { mm, aa, bb } = await trio(); const r = room(); const m = await Client.join(api, mm, r), a = await Client.join(api, aa, r);
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 60 }); await m.wait((f) => f.t === "mod.event");
+    m.send({ t: "mod.log" }); const log = await m.wait((f) => f.t === "mod.log");
+    assert.equal(log.entries[0].action, "mute"); assert.ok(log.entries[0].actor.startsWith("mod-")); assert.ok(log.entries[0].target.startsWith("ann-"));
+    a.send({ t: "mod.log" }); assert.equal((await a.wait(isErr)).code, "not_moderator"); m.close(); a.close();
+  });
+  await step("report floods are rate limited", async () => {
+    const { mm, aa, bb } = await trio(); const r = room(); const a = await Client.join(api, aa, r), b = await Client.join(api, bb, r);
+    const seqs = []; for (let i = 0; i < 8; i++) seqs.push(await send(b, "m" + i + Math.random()));
+    for (const q of seqs) a.send({ t: "msg.report", seq: q, reason: "spam" });
+    await sleep(600); const limited = a.frames.filter((f) => isErr(f) && f.code === "rate_limited").length;
+    assert.ok(limited >= 1, "8 rapid reports were all accepted"); a.close(); b.close();
+  });
   await step("a moderator cannot delete a message that does not exist", async () => {
     const r = room(); const m = await Client.join(api, mod, r);
     m.send({ t: "msg.delete", seq: 99999 }); assert.equal((await m.wait(isErr)).code, "invalid_frame"); m.close();
@@ -301,3 +354,4 @@ console.log("\n-- moderation");
 
 console.log(`\n${n} passed, ${failed.length} failed`);
 if (failed.length) { console.error("failed:", failed.join(" | ")); process.exit(1); }
+process.exit(0);                       // a check may leave a socket open; do not wait for it
