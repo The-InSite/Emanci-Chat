@@ -14,7 +14,7 @@ import { curlGuard, isFetchableUrl, isImageId, isDeviceUri, isGithubUrl, openGit
 import { inviteTeammate, inviteOwner } from "./invite.js";
 import { SharedStore } from "./store.js";
 import { DEFAULTS, loadConfig } from "./config.js";
-import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
+import { isMuted, muteLabel, blockFor, createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, shouldNotify, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, showMessage, GH_MODES, demoEvents } from "./chat-state.js";
 import { prepareMarkdown, linkRefs } from "./markdown.js";
 import { LIMITS, REACTIONS } from "./protocol.js";
 
@@ -45,7 +45,7 @@ export default class TeamChat extends View {
     this.store = new SharedStore({ path: `${appHome()}/data/team-chat/shared.json`, read: (p) => readTextFile(p), write: (p, t, e) => writeTextFile(p, t, e), secure: (p) => exec("chmod", ["600", p]).catch(() => {}) });  // holds the sign-in tokens: owner-only
     this.api = new Api(this.store, () => this.cfg.serverUrl);
     this.avatarDirty = false; this.profile = null; this.mention = null;
-    this.hoverSeq = null; this.pickerSeq = null; this.replyTo = null; this.editing = null; this.confirmDeleteSeq = null; this.ghMode = "all"; this.docked = !props()?.overlay; this.demoMsgs = []; this.review = null; this.expandedCode = new Set(); this.copiedKey = null;
+    this.hoverSeq = null; this.pickerSeq = null; this.replyTo = null; this.editing = null; this.confirmDeleteSeq = null; this.confirmRemove = null; this.ghMode = "all"; this.docked = !props()?.overlay; this.demoMsgs = []; this.review = null; this.expandedCode = new Set(); this.copiedKey = null;
     this.status = "active"; this.statusMenu = false; this.staged = []; this.sending = false;
     const imgDir = `${appHome()}/mods/team-chat/images`;
     this.imgDir = imgDir;
@@ -205,6 +205,7 @@ export default class TeamChat extends View {
     else if (kind === "no_access" || kind === "revoked") { this.phase = kind === "revoked" ? "revoked" : "no_access"; this.rs = createRoomState(); }
     else if (kind === "app_not_installed") { this.phase = "app_not_installed"; this.installUrl = err?.extra?.install_url ?? null; }
     else if (kind === "outdated") this.phase = "outdated";
+    else if (kind === "removed") { this.phase = "removed"; this.rs = createRoomState(); }
     cx.notify();
   }
 
@@ -272,6 +273,7 @@ export default class TeamChat extends View {
 
   send(cx) {
     if (this.phase !== "room" || this.sending) return;
+    if (isMuted(this.rs)) { this.rs.error = { code: "muted", at: Date.now(), until: this.rs.me.muted_until }; cx.notify(); return; }
     if (this.editing) return this.submitEdit(cx);
     const text = this.draft.value().trim();
     if (!text && !this.staged.length) return;
@@ -698,7 +700,30 @@ export default class TeamChat extends View {
         .children(lines.map(([k, v]) => row(k, v)))
         .when(p.state === "ok", (el) => el.child(h_flex().gap(8).pt(4)
           .child(this.button(t, "tc-gh", "GitHub", false, (_e, cx) => openGithub(cx, p.html_url)))
-          .child(this.button(t, "tc-mention", this.mentionCopied ? "Copied" : "Copy @mention", false, (_e, cx) => { cx.write_to_clipboard(`@${p.login} `); this.mentionCopied = true; cx.notify(); })))));
+          .child(this.button(t, "tc-mention", this.mentionCopied ? "Copied" : "Copy @mention", false, (_e, cx) => { cx.write_to_clipboard(`@${p.login} `); this.mentionCopied = true; cx.notify(); }))))
+        .when(this.rs.me?.mod === true && p.user_id !== this.rs.me?.user_id, (el) => el.child(this.modPanel(t, p))));
+  }
+
+  /** Moderator controls on a person's profile. The server decides who may act; a mod can't mute or remove another mod. */
+  modPanel(t, p) {
+    const blk = blockFor(this.rs, p.user_id);
+    const act = (frame) => (_e, cx) => { this.conn?.send({ ...frame, user_id: p.user_id }); this.confirmRemove = null; cx.notify(); };
+    const small = (id, label, onClick, danger = false) => h_flex().id(id).h(26).px(10).items_center().rounded(6).cursor_pointer().text_size(12).font_semibold()
+      .bg(danger ? t.blocked : t.raised).text_color(danger ? "#ffffff" : t.foreground).when(!danger, (e) => e.border_1().border_color(t.border)).hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
+    return v_flex().gap(6).pt(10).mt(4).border_t_1().border_color(t.border)
+      .child(div().text_size(10).font_semibold().text_color(t.muted).child("MODERATION"))
+      .when(blk?.kind === "ban", (el) => el.child(div().text_size(12).text_color(t.blocked).child("Removed from this room"))
+        .child(h_flex().gap(6).child(small("tc-mrestore", "Let back in", act({ t: "mod.restore" })))))
+      .when(blk?.kind === "mute", (el) => el.child(div().text_size(12).text_color(t.working).child(blk.until ? `Muted ${muteLabel(blk.until).replace(/^until /, "until ")}` : "Muted until unmuted"))
+        .child(h_flex().gap(6).child(small("tc-munmute", "Unmute", act({ t: "mod.unmute" })))))
+      .when(!blk, (el) => el.child(h_flex().gap(6).flex_wrap()
+        .child(small("tc-mute1", "Mute 1 hour", act({ t: "mod.mute", minutes: 60 })))
+        .child(small("tc-mute24", "Mute 24 hours", act({ t: "mod.mute", minutes: 1440 })))))
+      .when(blk?.kind !== "ban", (el) => el.child(this.confirmRemove === p.user_id
+        ? h_flex().gap(6).items_center().text_size(12).text_color(t.muted).child(`Remove ${p.login}?`)
+            .child(small("tc-mremove-yes", "Remove", act({ t: "mod.remove" }), true))
+            .child(small("tc-mremove-no", "Cancel", (_e, cx) => { this.confirmRemove = null; cx.notify(); }))
+        : h_flex().gap(6).child(small("tc-mremove", "Remove from room…", (_e, cx) => { this.confirmRemove = p.user_id; cx.notify(); }))));
   }
 
   button(t, id, label, primary, onClick) {
@@ -1030,6 +1055,9 @@ export default class TeamChat extends View {
 
   errorText(e) {
     switch (e.code) {
+      case "muted": return `You're muted ${muteLabel(e.until ?? this.rs.me?.muted_until ?? 0)}`;
+      case "target_is_moderator": return "Moderators can't be muted or removed";
+      case "not_moderator": return "Only maintainers and admins can do that";
       case "rate_limited": return `Slow down — retry in ${Math.ceil((e.retry_after_ms ?? 1000) / 1000)}s`;
       case "body_too_long": return `Messages are limited to ${LIMITS.bodyMax} characters`;
       case "no_branch": return "No git branch detected for this space";
@@ -1053,6 +1081,10 @@ export default class TeamChat extends View {
 
   banner(t) {
     const s = this.rs.status;
+    if (s === "live" && isMuted(this.rs)) {
+      return h_flex().h(24).flex_none().justify_center().items_center().bg(t.raised).text_size(12).font_medium().text_color(t.foreground)
+        .child(`You're muted ${muteLabel(this.rs.me.muted_until)}. You can read, but not post.`);
+    }
     if (s === "live" || s === "connecting") return null;
     return h_flex().h(24).flex_none().justify_center().items_center().bg(s === "offline" ? t.raised : t.working).text_size(12).font_medium()
       .text_color(s === "offline" ? t.foreground : "#1a1300").child(s === "offline" ? "Offline — messages will send when you reconnect" : "Reconnecting…");
@@ -1094,6 +1126,7 @@ export default class TeamChat extends View {
       case "app_not_installed": return this.centered(t, `Emanci Chat isn't installed on ${this.target?.owner}`, "An org admin needs to install the GitHub App before private repositories can chat.",
         [...(isGithubUrl(this.installUrl) ? [this.button(t, "tc-install", "Open install page", true, (_e, cx) => openGithub(cx, this.installUrl))] : []),
          ...(inviteOwner(this.target?.owner, this.installUrl) ? [this.button(t, "tc-ownernote", this.inviteCopied ? "Copied. Send it to an org owner" : "Copy a note for an org owner", false, (_e, cx) => { cx.write_to_clipboard(inviteOwner(this.target.owner, this.installUrl)); this.inviteCopied = true; cx.notify(); })] : [])]);
+      case "removed": return this.centered(t, "Removed from this room", "A moderator removed you from this room. If you think this is a mistake, ask a maintainer of the repository.");
       case "revoked": return this.centered(t, "Access removed", "You no longer have access to this repository, so its chat was closed.");
       case "outdated": return this.centered(t, "Update Emanci Chat", "This version of the mod is too old for the server.");
       default: return null;

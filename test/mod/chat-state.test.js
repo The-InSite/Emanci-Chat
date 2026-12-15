@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, reconnectDelay, nextAction, shouldNotify, mentionsMe, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, EDIT_WINDOW_MS, showMessage, demoEvents } from "../../mods/team-chat/chat-state.js";
+import { createRoomState, applyFrame, unreadCount, typingNames, typingLabel, peopleLists, queueSend, reconnectDelay, nextAction, shouldNotify, mentionsMe, seenLabel, pushRecent, profileLines, applyReaction, reactionChips, canEdit, canDelete, lastEditable, isMuted, muteLabel, blockFor, modEventText, EDIT_WINDOW_MS, showMessage, demoEvents } from "../../mods/team-chat/chat-state.js";
 import * as P from "../../mods/team-chat/protocol.js";
 
 const ME = { user_id: "dev:me", login: "me", avatar: "" };
@@ -236,4 +236,45 @@ test("a removal by a moderator is remembered so the timeline can say who did it"
   assert.equal(m.deleted, true); assert.equal(m.deleted_by, "maria"); assert.equal(m.body, "");
   applyFrame(rs, { t: "msg.deleted", seq: 1 });                                            // your own deletion has no "by"
   assert.equal(rs.messages.find((x) => x.seq === 1).deleted_by, undefined);
+});
+
+test("a mute arrives, blocks posting, and lifts", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome());
+  assert.equal(isMuted(rs), false);
+  const until = Date.now() + 60_000;
+  applyFrame(rs, { t: "you.muted", until }); assert.equal(isMuted(rs), true); assert.equal(isMuted(rs, until + 1), false);   // times out by itself
+  applyFrame(rs, { t: "you.muted", until: 0 }); assert.equal(isMuted(rs, Date.now() + 9e9), true);                         // 0 means until unmuted
+  applyFrame(rs, { t: "you.unmuted" }); assert.equal(isMuted(rs), false);
+});
+test("a rejected send tells us we are muted, even if we joined before the mute", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome());
+  applyFrame(rs, { t: "msg.err", code: "muted", until: Date.now() + 5000 });
+  assert.equal(isMuted(rs), true); assert.equal(rs.error.code, "muted");
+});
+test("welcome carries your mute, and a moderator's list of who is blocked", () => {
+  const rs = createRoomState();
+  applyFrame(rs, welcome({ me: { ...ME, mod: true }, blocks: [{ user_id: "dev:ana", login: "ana", kind: "mute", until: 0 }] }));
+  assert.equal(blockFor(rs, "dev:ana").kind, "mute");
+  const rs2 = createRoomState(); applyFrame(rs2, welcome({ me: { ...ME, muted_until: 0 } })); assert.equal(isMuted(rs2), true);
+});
+test("mod.event keeps the moderator's block list current and describes what happened", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome({ me: { ...ME, mod: true } }));
+  const target = { user_id: "dev:ana", login: "ana" };
+  let ev = applyFrame(rs, { t: "mod.event", action: "mute", target, by: "maria", until: Date.now() + 9e5 });
+  assert.equal(blockFor(rs, "dev:ana").kind, "mute"); assert.match(ev[0].text, /maria muted ana until/);
+  applyFrame(rs, { t: "mod.event", action: "remove", target, by: "maria" }); assert.equal(blockFor(rs, "dev:ana").kind, "ban");
+  assert.equal(rs.blocks.length, 1);                                                      // one entry per person
+  applyFrame(rs, { t: "mod.event", action: "restore", target, by: "maria" }); assert.equal(blockFor(rs, "dev:ana"), null);
+  assert.equal(modEventText({ action: "unmute", target, by: "maria" }), "maria unmuted ana");
+});
+test("an expired mute is not shown as a block", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome());
+  rs.blocks = [{ user_id: "x", login: "x", kind: "mute", until: 5 }];
+  assert.equal(blockFor(rs, "x", 10), null);
+});
+test("being removed ends the session instead of reconnecting", () => {
+  assert.equal(nextAction(4410), "removed"); assert.equal(nextAction(4403), "revoked"); assert.equal(nextAction(4401), "retry_now");
+});
+test("mute labels read naturally", () => {
+  assert.match(muteLabel(0), /until a moderator unmutes you/); assert.match(muteLabel(Date.now() + 3600_000), /^until /);
 });

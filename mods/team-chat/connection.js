@@ -80,6 +80,7 @@ export class Connection {
       } catch (e) {
         if (this.stopped) return;
         if (e?.code === "network") { this.onStatus("offline", cx); }
+        else if (e?.status === 403 && e.code === "removed") return this.onFatal("removed", e, cx);
         else if (e?.status === 403 && (e.code === "app_not_installed" || e.code === "not_a_member")) return this.onFatal(e.code === "app_not_installed" ? "app_not_installed" : "no_access", e, cx);
         else if (e?.status === 401) return this.onFatal("signed_out", e, cx);
         else if (e?.status === 426) return this.onFatal("outdated", e, cx);
@@ -88,6 +89,7 @@ export class Connection {
       if (this.stopped) return;
       const action = nextAction(closingCode);
       if (action === "revoked") return this.onFatal("revoked", null, cx);
+      if (action === "removed") return this.onFatal("removed", null, cx);
       if (action === "outdated") return this.onFatal("outdated", null, cx);
       if (action === "retry_now") { this.attempt = 0; continue; }
       if (this.attempt === 0 && sawWelcome) this.onStatus("reconnecting", cx);

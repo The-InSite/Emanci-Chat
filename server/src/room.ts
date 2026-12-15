@@ -50,6 +50,7 @@ export class RoomDO extends DurableObject<Env> {
       const seen = this.ctx.storage.sql.exec(`SELECT user_id, login, avatar, last_seen FROM members WHERE revoked_at = 0 ORDER BY last_seen DESC LIMIT 500`).toArray();
       return Response.json({ seen, online: this.onlineList().map((p: any) => p.user_id) });
     }
+    if (url.pathname === "/blocked" && req.method === "GET") return Response.json({ banned: this.banned(url.searchParams.get("uid") ?? "") });
     if (url.pathname === "/upload" && req.method === "POST") return this.upload(req);
     if (url.pathname === "/event" && req.method === "POST") return this.postEvent((await req.json()) as RoomEvent);
     if (url.pathname.startsWith("/image/") && req.method === "GET") {
@@ -71,6 +72,7 @@ export class RoomDO extends DurableObject<Env> {
     const mem = sql.exec(`SELECT revoked_at FROM members WHERE user_id = ?`, claims.sub).toArray()[0] as any;
     if (mem && claims.auth_at <= mem.revoked_at) return new Response("revoked", { status: 403 });
 
+    if (!claims.mod && this.banned(claims.sub)) return new Response("removed", { status: 403 });
     this.rememberMeta(claims);
     // cap sockets per user: drop the oldest
     const mine = this.ctx.getWebSockets().filter((w) => (w.deserializeAttachment() as Att | null)?.uid === claims.sub);
@@ -115,6 +117,27 @@ export class RoomDO extends DurableObject<Env> {
   }
   private err(ws: WebSocket, code: ErrorCode, extra: Record<string, unknown> = {}) { this.send(ws, { t: "msg.err", code, ...extra }); }
   private socketsOf(uid: string) { return this.ctx.getWebSockets().filter((w) => { const a = this.att(w); return a?.uid === uid && a.hello; }); }
+
+  // ---- moderation state -----------------------------------------------------------------------
+  private block(uid: string): { user_id: string; login: string; kind: string; until: number; by_login: string } | undefined {
+    return this.ctx.storage.sql.exec(`SELECT user_id, login, kind, until, by_login FROM blocks WHERE user_id = ?`, uid).toArray()[0] as any;
+  }
+  private banned(uid: string): boolean { return this.block(uid)?.kind === "ban"; }
+  /** When an active mute ends (0 = until unmuted), or null when the person is not muted. Expired mutes count as none. */
+  private mutedUntil(uid: string): number | null {
+    const b = this.block(uid);
+    if (!b || b.kind !== "mute") return null;
+    return b.until === 0 || b.until > Date.now() ? b.until : null;
+  }
+  private isModUid(uid: string): boolean { return this.socketsOf(uid).some((w) => this.att(w).mod); }
+  /** Moderators are never muted: GitHub decides who they are, so a mod is not blocked by a stale or mistaken mute. */
+  private mutedFor(ws: WebSocket, a: Att): boolean {
+    if (a.mod) return false;
+    const until = this.mutedUntil(a.uid);
+    if (until === null) return false;
+    this.err(ws, "muted", { until });
+    return true;
+  }
 
   private limiter(uid: string) {
     let l = this.limiters.get(uid);
@@ -200,6 +223,7 @@ export class RoomDO extends DurableObject<Env> {
       case "msg.edit": return this.onEdit(ws, a, f);
       case "msg.delete": return this.onDelete(ws, a, f);
       case "react": return this.onReact(ws, a, f);
+      case "mod.mute": case "mod.unmute": case "mod.remove": case "mod.restore": return this.onMod(ws, a, f);
       case "typing":
         if (this.limited(ws, a.uid, "typing", false)) return;
         if (a.status === "invisible") return;
@@ -255,7 +279,8 @@ export class RoomDO extends DurableObject<Env> {
     this.send(ws, {
       t: "welcome", v: PROTOCOL_VERSION,
       room: { id: m.room_id, kind: m.kind, owner: m.owner, repo: m.repo },
-      me: { user_id: a.uid, login: a.login, avatar: a.avatar, mod: a.mod },
+      me: { user_id: a.uid, login: a.login, avatar: a.avatar, mod: a.mod, muted_until: a.mod ? undefined : this.mutedUntil(a.uid) ?? undefined },
+      blocks: a.mod ? this.activeBlocks() : undefined,
       head_seq: head, last_read_seq: me?.last_read_seq ?? 0, members, online: this.onlineList(), backlog: this.rows(rows), gap,
     });
     if (!wasOnline && !pendingLeave && this.presenceOf(a.uid)) this.broadcast({ t: "presence.join", ...this.presenceOf(a.uid) }, ws);
@@ -276,6 +301,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private onSend(ws: WebSocket, a: Att, f: any) {
+    if (this.mutedFor(ws, a)) return;
     if (typeof f.client_id !== "string" || f.client_id.length < 8 || f.client_id.length > 64) return this.err(ws, "invalid_frame");
     const m = this.meta();
     const ctx = validateAttachments(f.ctx, { owner: m.owner, repo: m.repo });
@@ -323,6 +349,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private onReact(ws: WebSocket, a: Att, f: any) {
+    if (this.mutedFor(ws, a)) return;
     if (this.limited(ws, a.uid, "react", true)) return;
     if (!Number.isInteger(f.seq) || typeof f.emoji !== "string" || !(REACTIONS as readonly string[]).includes(f.emoji) || typeof f.on !== "boolean") return this.err(ws, "invalid_frame");
     const sql = this.ctx.storage.sql;
@@ -344,6 +371,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private onEdit(ws: WebSocket, a: Att, f: any) {
+    if (this.mutedFor(ws, a)) return;
     if (this.limited(ws, a.uid, "edit")) return;
     const r = this.ownMessage(ws, a, f.seq, true); if (!r) return;
     const body = validateBody(f.body); if (!body.ok) return this.err(ws, body.code);
@@ -373,6 +401,44 @@ export class RoomDO extends DurableObject<Env> {
     sql.exec(`INSERT INTO mod_log (ts, actor_id, actor_login, action, target_seq, target_id, target_login) VALUES (?, ?, ?, 'delete', ?, ?, ?)`,
       Date.now(), a.uid, a.login, r.seq, r.author_id, r.author_login);
     this.broadcast({ t: "msg.deleted", seq: r.seq, by: a.login });                          // everyone can see it was a moderator, and who
+  }
+
+  private activeBlocks() {
+    const now = Date.now();
+    return (this.ctx.storage.sql.exec(`SELECT user_id, login, kind, until FROM blocks ORDER BY ts DESC LIMIT 200`).toArray() as any[]).filter((b) => b.kind === "ban" || b.until === 0 || b.until > now);
+  }
+
+  /** mod.mute {user_id, minutes} · mod.unmute {user_id} · mod.remove {user_id} · mod.restore {user_id}. Moderators only; never against a moderator or yourself. */
+  private onMod(ws: WebSocket, a: Att, f: any) {
+    if (this.limited(ws, a.uid, "edit")) return;
+    if (!a.mod) return this.err(ws, "not_moderator");
+    const sql = this.ctx.storage.sql;
+    const uid = typeof f.user_id === "string" && f.user_id.length <= 100 ? f.user_id : "";
+    if (!uid || uid === a.uid || uid.startsWith("system:")) return this.err(ws, "invalid_frame");
+    const target = sql.exec(`SELECT user_id, login FROM members WHERE user_id = ?`, uid).toArray()[0] as any;
+    if (!target) return this.err(ws, "invalid_frame");
+    if (this.isModUid(uid) && (f.t === "mod.mute" || f.t === "mod.remove")) return this.err(ws, "target_is_moderator");
+    const now = Date.now();
+    const action = f.t.slice(4) as "mute" | "unmute" | "remove" | "restore";
+    let until = 0;
+    if (action === "mute") {
+      if (f.minutes !== 0 && ![10, 60, 1440, 10080].includes(f.minutes)) return this.err(ws, "invalid_frame");
+      until = f.minutes === 0 ? 0 : now + f.minutes * 60_000;
+      sql.exec(`INSERT INTO blocks (user_id, login, kind, until, by_login, ts) VALUES (?, ?, 'mute', ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET kind = 'mute', until = excluded.until, by_login = excluded.by_login, ts = excluded.ts, login = excluded.login`, uid, target.login, until, a.login, now);
+    } else if (action === "remove") {
+      sql.exec(`INSERT INTO blocks (user_id, login, kind, until, by_login, ts) VALUES (?, ?, 'ban', 0, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET kind = 'ban', until = 0, by_login = excluded.by_login, ts = excluded.ts, login = excluded.login`, uid, target.login, a.login, now);
+    } else {
+      sql.exec(`DELETE FROM blocks WHERE user_id = ? AND kind = ?`, uid, action === "unmute" ? "mute" : "ban");
+    }
+    sql.exec(`INSERT INTO mod_log (ts, actor_id, actor_login, action, target_id, target_login) VALUES (?, ?, ?, ?, ?, ?)`, now, a.uid, a.login, action, uid, target.login);
+    for (const w of this.socketsOf(uid)) {
+      if (action === "remove") this.closeWith(w, CLOSE.removed, "removed by a moderator");
+      else if (action === "mute") this.send(w, { t: "you.muted", until });
+      else if (action === "unmute") this.send(w, { t: "you.unmuted" });
+    }
+    this.broadcast({ t: "mod.event", action, target: { user_id: uid, login: target.login }, by: a.login, until: action === "mute" ? until : undefined });
   }
 
   async webSocketClose(ws: WebSocket) { await this.onGone(ws); }
@@ -438,6 +504,7 @@ export class RoomDO extends DurableObject<Env> {
   private async upload(req: Request): Promise<Response> {
     const uid = req.headers.get("x-uploader") ?? "";
     if (!uid) return new Response("bad", { status: 400 });
+    if (!this.isModUid(uid) && (this.banned(uid) || this.mutedUntil(uid) !== null)) return Response.json({ error: "muted" }, { status: 403 });
     let b = this.uploadBuckets.get(uid);
     if (!b) { b = new TokenBucket(10, 20 / 60, Date.now()); this.uploadBuckets.set(uid, b); }
     if (b.take(Date.now())) return Response.json({ error: "rate_limited" }, { status: 429 });

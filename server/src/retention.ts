@@ -9,6 +9,7 @@ export function pruneRoom(sql: Sql, now: number): void {
   sql.exec(`DELETE FROM messages WHERE ts < ?`, now - LIMITS.retentionDays * DAY);
   sql.exec(`DELETE FROM images WHERE ts < ?`, now - LIMITS.retentionDays * DAY);
   sql.exec(`DELETE FROM reactions WHERE seq NOT IN (SELECT seq FROM messages)`);
+  sql.exec(`DELETE FROM blocks WHERE kind = 'mute' AND until > 0 AND until < ?`, now);      // a mute that ran out; bans stay until restored
   sql.exec(`DELETE FROM mod_log WHERE ts < ?`, now - 90 * DAY);                  // the moderation log is kept a little longer than messages
   sql.exec(`DELETE FROM prs WHERE ts < ?`, now - 60 * DAY);
   sql.exec(`DELETE FROM ci_state WHERE ts < ?`, now - 60 * DAY);

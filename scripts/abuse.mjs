@@ -224,6 +224,75 @@ console.log("\n-- moderation");
     assert.ok(row?.deleted && row.body === "", "deleted message came back with its text");
     m.close(); a.close(); late.close();
   });
+  const mkMod = () => api.login("mod-" + Math.random().toString(36).slice(2, 8));          // a fresh moderator per check: tickets are rate limited per person
+  const mkUser = (p) => api.login(p + "-" + Math.random().toString(36).slice(2, 8));
+  const idOf = (sess) => sess.user?.id ?? `dev:${sess.login ?? ""}`.toLowerCase();
+  const uidOf = async (c) => c.welcome.me.user_id;
+
+  await step("only a moderator can mute, unmute or remove", async () => {
+    const r = room(); const a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+    for (const t of ["mod.mute", "mod.unmute", "mod.remove", "mod.restore"]) { a.send({ t, user_id: await uidOf(b), minutes: 60 }); assert.equal((await a.wait(isErr)).code, "not_moderator", t); }
+    a.close(); b.close();
+  });
+  await step("a muted person can read but not post, react or edit, and sees the mute at once", async () => {
+    const r = room(); const m = await Client.join(api, mod, r), a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+    const seq = await send(a, "before the mute");
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 60 });
+    const told = await a.wait((f) => f.t === "you.muted"); assert.ok(told.until > Date.now());
+    const ev = await b.wait((f) => f.t === "mod.event"); assert.equal(ev.action, "mute"); assert.ok(ev.by.startsWith("mod-"));
+    a.send({ t: "msg.send", client_id: crypto.randomUUID(), body: "can I still talk?" }); assert.equal((await a.wait(isErr)).code, "muted");
+    a.send({ t: "react", seq, emoji: "👍", on: true }); assert.equal((await a.wait(isErr)).code, "muted");
+    a.send({ t: "msg.edit", seq, body: "edited" }); assert.equal((await a.wait(isErr)).code, "muted");
+    const bs = await send(b, "bob keeps talking"); await a.wait((f) => f.t === "msg.new" && f.message.seq === bs);   // still reads
+    m.close(); a.close(); b.close();
+  });
+  await step("a mute survives reconnecting, and unmuting restores posting", async () => {
+    const r = room(); const m = await Client.join(api, mod, r); let a = await Client.join(api, alice, r);
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 0 }); await a.wait((f) => f.t === "you.muted"); a.close();
+    a = await Client.join(api, alice, r); assert.equal(a.welcome.me.muted_until, 0);
+    m.send({ t: "mod.unmute", user_id: await uidOf(a) }); await a.wait((f) => f.t === "you.unmuted");
+    await send(a, "back again"); m.close(); a.close();
+  });
+  await step("moderators see who is blocked in the welcome; other people do not", async () => {
+    const mm = await mkMod(), aa = await mkUser("ann"), bb = await mkUser("ben");
+    const r = room(); const m = await Client.join(api, mm, r), a = await Client.join(api, aa, r);
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 60 }); await a.wait((f) => f.t === "you.muted"); m.close();
+    const m2 = await Client.join(api, mm, r); assert.equal(m2.welcome.blocks.length, 1); assert.equal(m2.welcome.blocks[0].kind, "mute");
+    const b = await Client.join(api, bb, r); assert.equal(b.welcome.blocks, undefined); m2.close(); a.close(); b.close();
+  });
+  await step("moderators cannot be muted or removed, and nobody targets themselves, a stranger or a bad duration", async () => {
+    const mm = await mkMod(), aa = await mkUser("ann"), bb = await mkUser("ben");
+    const r = room(); const m = await Client.join(api, mm, r), m2sess = await api.login("mod2-" + suffix), m2 = await Client.join(api, m2sess, r), a = await Client.join(api, aa, r);
+    m.send({ t: "mod.mute", user_id: await uidOf(m2), minutes: 60 }); assert.equal((await m.wait(isErr)).code, "target_is_moderator");
+    m.send({ t: "mod.remove", user_id: await uidOf(m2) }); assert.equal((await m.wait(isErr)).code, "target_is_moderator");
+    m.send({ t: "mod.mute", user_id: await uidOf(m), minutes: 60 }); assert.equal((await m.wait(isErr)).code, "invalid_frame");
+    m.send({ t: "mod.mute", user_id: "dev:nobody-here", minutes: 60 }); assert.equal((await m.wait(isErr)).code, "invalid_frame");
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 7 }); assert.equal((await m.wait(isErr)).code, "invalid_frame");
+    m.send({ t: "mod.mute", user_id: { x: 1 }, minutes: 60 }); assert.equal((await m.wait(isErr)).code, "invalid_frame");
+    m.close(); m2.close(); a.close();
+  });
+  await step("removing someone closes their connection and keeps them out until restored", async () => {
+    const r = room(); const m = await Client.join(api, mod, r), b = await Client.join(api, bob, r);
+    m.send({ t: "mod.remove", user_id: await uidOf(b) });
+    const closing = await b.wait((f) => f.t === "closing"); assert.equal(closing.code, 4410);
+    const again = await api.ticket(bob, r); assert.equal(again.error, "removed", "a removed person still got a ticket");
+    m.send({ t: "mod.restore", user_id: await uidOf(b) }); await m.wait((f) => f.t === "mod.event" && f.action === "restore");
+    const back = await Client.join(api, bob, r); assert.ok(back.welcome); m.close(); back.close();
+  });
+  await step("a removal in one room does not affect another room", async () => {
+    const r1 = room(), r2 = room(); const m = await Client.join(api, mod, r1), b = await Client.join(api, bob, r1);
+    m.send({ t: "mod.remove", user_id: await uidOf(b) }); await b.wait((f) => f.t === "closing");
+    const other = await Client.join(api, bob, r2); assert.ok(other.welcome); m.close(); other.close();
+  });
+  await step("a muted person cannot upload a picture", async () => {
+    const mm = await mkMod(), aa = await mkUser("ann"), bb = await mkUser("ben");
+    const r = room(); const m = await Client.join(api, mm, r), a = await Client.join(api, aa, r);
+    m.send({ t: "mod.mute", user_id: await uidOf(a), minutes: 60 }); await a.wait((f) => f.t === "you.muted");
+    const up = await (await api.post("/rooms/image-upload", { kind: "repo", ...r }, aa.access)).json();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const put = await fetch(up.url, { method: "POST", headers: { "Content-Type": "image/png" }, body: png });
+    assert.equal(put.status, 403, `muted upload gave ${put.status}`); m.close(); a.close();
+  });
   await step("a moderator cannot delete a message that does not exist", async () => {
     const r = room(); const m = await Client.join(api, mod, r);
     m.send({ t: "msg.delete", seq: 99999 }); assert.equal((await m.wait(isErr)).code, "invalid_frame"); m.close();

@@ -26,7 +26,7 @@ export const REACTIONS = ["👍", "👎", "❤️", "🎉", "😄", "👀", "✅
 export const ERRORS = [
   "unauthorized", "token_expired", "not_a_member", "app_not_installed", "rate_limited",
   "invalid_frame", "body_too_long", "empty_body", "duplicate", "not_author",
-  "edit_window_closed", "room_not_found", "version_unsupported", "internal",
+  "edit_window_closed", "not_moderator", "target_is_moderator", "muted", "room_not_found", "version_unsupported", "internal",
 ] as const;
 export type ErrorCode = (typeof ERRORS)[number];
 
@@ -34,5 +34,5 @@ export type ErrorCode = (typeof ERRORS)[number];
 // does not expose close codes.
 export const CLOSE = {
   badFrame: 4400, reauth: 4401, revoked: 4403, helloTimeout: 4408,
-  replaced: 4409, version: 4426, abuse: 4429,
+  replaced: 4409, removed: 4410, version: 4426, abuse: 4429,
 } as const;

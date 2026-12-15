@@ -1,5 +1,24 @@
 // Pure chat state + frame reducer. No Herdr imports, so it is unit-tested with node:test.
 
+function setBlock(rs, b) { rs.blocks = [...rs.blocks.filter((x) => x.user_id !== b.user_id), b]; }
+
+/** One line for the room about what a moderator just did. */
+export function modEventText(f) {
+  const who = f.target?.login ?? "someone", by = f.by ?? "a moderator";
+  switch (f.action) {
+    case "mute": return `${by} muted ${who}${f.until ? ` until ${new Date(f.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`;
+    case "unmute": return `${by} unmuted ${who}`;
+    case "remove": return `${by} removed ${who} from the room`;
+    case "restore": return `${by} let ${who} back into the room`;
+    default: return `${by} moderated ${who}`;
+  }
+}
+/** True while the server says you are muted (until 0 means until a moderator unmutes you). */
+export const isMuted = (rs, now = Date.now()) => rs.me?.muted_until !== undefined && rs.me?.muted_until !== null && (rs.me.muted_until === 0 || rs.me.muted_until > now);
+export const muteLabel = (until, now = Date.now()) => until ? `until ${new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${until - now > 86_400_000 ? ` on ${new Date(until).toLocaleDateString([], { month: "short", day: "numeric" })}` : ""}` : "until a moderator unmutes you";
+/** The mute or removal currently in force for a person (moderators' view), or null. */
+export const blockFor = (rs, uid, now = Date.now()) => rs.blocks.find((b) => b.user_id === uid && (b.kind === "ban" || b.until === 0 || b.until > now)) ?? null;
+
 export function createRoomState() {
   return {
     status: "idle",          // idle | connecting | live | reconnecting | offline
@@ -16,6 +35,7 @@ export function createRoomState() {
     hasMore: false,
     loadingHistory: false,
     error: null,
+    blocks: [],              // moderators only: [{user_id, login, kind: "mute"|"ban", until}] kept up to date by mod.event
   };
 }
 
@@ -47,7 +67,7 @@ export function applyFrame(rs, f, now = Date.now()) {
       rs.room = f.room; rs.me = f.me; rs.members = f.members; rs.headSeq = f.head_seq;
       rs.lastReadSeq = Math.max(rs.lastReadSeq, f.last_read_seq ?? 0);
       rs.online = new Map(f.online.map((p) => [p.user_id, p]));
-      rs.typing.clear(); rs.error = null;
+      rs.typing.clear(); rs.error = null; rs.blocks = Array.isArray(f.blocks) ? f.blocks : [];
       if (f.gap) { rs.messages = [...f.backlog].sort(bySeq); rs.hasMore = f.backlog.length >= 50; }
       else for (const m of f.backlog) upsert(rs.messages, m);
       // anything we queued while offline is resent by the caller; keep pending as is
@@ -75,6 +95,17 @@ export function applyFrame(rs, f, now = Date.now()) {
       const p = f.client_id ? rs.pending.find((x) => x.client_id === f.client_id) : null;
       if (p) { p.state = "failed"; p.code = f.code; p.retry_after_ms = f.retry_after_ms; }
       else rs.error = { code: f.code, retry_after_ms: f.retry_after_ms, at: now };
+      if (f.code === "muted" && rs.me) rs.me.muted_until = Number.isInteger(f.until) ? f.until : 0;
+      break;
+    }
+    case "you.muted": if (rs.me) rs.me.muted_until = Number.isInteger(f.until) ? f.until : 0; events.push({ type: "mod", text: "A moderator muted you" }); break;
+    case "you.unmuted": if (rs.me) delete rs.me.muted_until; events.push({ type: "mod", text: "A moderator unmuted you" }); break;
+    case "mod.event": {
+      const t = f.target ?? {};
+      if (f.action === "mute") setBlock(rs, { user_id: t.user_id, login: t.login, kind: "mute", until: f.until ?? 0 });
+      else if (f.action === "remove") setBlock(rs, { user_id: t.user_id, login: t.login, kind: "ban", until: 0 });
+      else rs.blocks = rs.blocks.filter((b) => !(b.user_id === t.user_id && b.kind === (f.action === "unmute" ? "mute" : "ban")));
+      events.push({ type: "mod", text: modEventText(f) });
       break;
     }
     case "msg.edited": { const m = rs.messages.find((x) => x.seq === f.seq); if (m) { m.body = f.body; m.edited_at = f.edited_at; if (Array.isArray(f.mentions)) m.mentions = f.mentions; } break; }
@@ -153,6 +184,7 @@ export function reconnectDelay(attempt, rand = Math.random) {
 /** What to do after a socket ended, given the last `closing` code seen (if any). */
 export function nextAction(code) {
   if (code === 4403) return "revoked";
+  if (code === 4410) return "removed";
   if (code === 4426) return "outdated";
   if (code === 4401 || code === 4409) return "retry_now";
   return "backoff";

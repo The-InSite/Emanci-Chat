@@ -203,6 +203,10 @@ app.post("/rooms/ticket", requireUser, async (c) => {
     if (grant.code === "app_not_installed" && c.env.GH_APP_INSTALL_URL) body.install_url = c.env.GH_APP_INSTALL_URL;
     return c.json(body, grant.code === "token_expired" ? 401 : 403);
   }
+  if (!grant.mod) {                       // a moderator removed this person from the room (moderators themselves cannot be removed)
+    const blocked = await roomStub(c.env, grant.roomId).fetch(new Request(`https://room/blocked?uid=${encodeURIComponent(u.sub)}`)).then((r) => r.json<{ banned?: boolean }>()).catch(() => ({} as { banned?: boolean }));
+    if (blocked.banned) return c.json({ error: "removed" }, 403);
+  }
   const claims = { typ: "ticket", jti: crypto.randomUUID(), sub: u.sub, login: u.login, avatar: u.avatar, room_id: grant.roomId,
     kind: grant.kind, owner: grant.owner, repo: grant.repo, auth_at: Date.now(), mod: grant.mod };
   const ticket = await signJWT(claims, c.env.JWT_SECRET, TICKET_TTL);

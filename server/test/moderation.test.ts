@@ -40,4 +40,14 @@ describe("moderation log", () => {
     pruneRoom(sql, NOW);
     expect((db.prepare(`SELECT COUNT(*) AS n FROM mod_log`).get() as any).n).toBe(1);
   });
+  it("drops mutes that have run out, keeps open-ended mutes, active mutes and bans", () => {
+    const db = new DatabaseSync(":memory:");
+    const sql: Sql = { exec: (q, ...b) => { const rows = /^\s*select/i.test(q) ? (db.prepare(q).all(...b) as any[]) : (db.prepare(q).run(...b), []); return { toArray: () => rows }; } };
+    for (const s of ROOM_SCHEMA) sql.exec(s);
+    const NOW = 1_800_000_000_000;
+    const add = db.prepare(`INSERT INTO blocks (user_id, login, kind, until, by_login, ts) VALUES (?, ?, ?, ?, 'mod', 1)`);
+    add.run("expired", "a", "mute", NOW - 1000); add.run("active", "b", "mute", NOW + 1000); add.run("forever", "c", "mute", 0); add.run("banned", "d", "ban", 0);
+    pruneRoom(sql, NOW);
+    expect((db.prepare(`SELECT user_id FROM blocks ORDER BY user_id`).all() as any[]).map((x) => x.user_id)).toEqual(["active", "banned", "forever"]);
+  });
 });
