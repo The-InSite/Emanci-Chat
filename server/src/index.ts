@@ -109,9 +109,10 @@ async function githubTokenFor(env: Env, userId: string): Promise<string | null> 
 app.post("/auth/device/start", async (c) => {
   const lim = ipLimit(c, "dstart", 10, 10) ?? await globalLimit(c, "dstart", 20); if (lim) return lim;
   if (!c.env.GH_CLIENT_ID) return c.json({ error: "not_configured" }, 501);
-  let r = await deviceStart(c.env.GH_CLIENT_ID).catch(() => ({} as any));
-  if (!r?.device_code) r = await deviceStart(c.env.GH_CLIENT_ID).catch(() => ({} as any));   // GitHub answers an anonymous request from a shared address with an error now and then: one retry
-  if (!r?.device_code) { console.warn("device_start_failed", String(r?.error ?? "no_answer"), String(r?.error_description ?? "").slice(0, 120)); return c.json({ error: "github_error" }, 502); }
+  const failWith = (e: unknown) => ({ error: "fetch_failed", error_description: String((e as Error)?.message ?? e) });   // the request itself failed (network), not a GitHub answer
+  let r = await deviceStart(c.env.GH_CLIENT_ID).catch(failWith);
+  if (!r?.device_code) r = await deviceStart(c.env.GH_CLIENT_ID).catch(failWith);   // GitHub answers an anonymous request from a shared address with an error now and then: one retry
+  if (!r?.device_code) { console.warn("device_start_failed", String(r?.error ?? "no_error_field"), JSON.stringify(r ?? null).slice(0, 200)); return c.json({ error: "github_error" }, 502); }   // the logged answer has no device_code in it
   return c.json({ device_code: r.device_code, user_code: r.user_code, verification_uri: r.verification_uri, expires_in: r.expires_in, interval: r.interval });
 });
 
