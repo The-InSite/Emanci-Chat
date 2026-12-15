@@ -184,7 +184,7 @@ let cachedAuth: { env: Env; fn: ReturnType<typeof createAuthorizer> } | null = n
 async function authorize(env: Env, userId: string, kind: string, owner: string, repo?: string, opts: { fresh?: boolean } = {}): Promise<RoomGrant> {
   if (isDev(env, userId)) {
     const display = kind === "org" ? owner : `${owner}/${repo}`;
-    return { ok: true, roomId: `${kind}:dev-${display.toLowerCase()}`, kind: kind as "repo" | "org", owner, repo, display };
+    return { ok: true, roomId: `${kind}:dev-${display.toLowerCase()}`, kind: kind as "repo" | "org", owner, repo, display, mod: userId.startsWith("dev:mod") };   // dev only: logins starting with "mod" are moderators
   }
   if (!cachedAuth || cachedAuth.env !== env) cachedAuth = { env, fn: authorizer(env) };
   return cachedAuth.fn(userId, kind as "repo" | "org", owner, repo, opts);
@@ -202,7 +202,7 @@ app.post("/rooms/ticket", requireUser, async (c) => {
     return c.json(body, grant.code === "token_expired" ? 401 : 403);
   }
   const claims = { typ: "ticket", jti: crypto.randomUUID(), sub: u.sub, login: u.login, avatar: u.avatar, room_id: grant.roomId,
-    kind: grant.kind, owner: grant.owner, repo: grant.repo, auth_at: Date.now() };
+    kind: grant.kind, owner: grant.owner, repo: grant.repo, auth_at: Date.now(), mod: grant.mod };
   const ticket = await signJWT(claims, c.env.JWT_SECRET, TICKET_TTL);
   const wsUrl = new URL("/ws", c.req.url); wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
   return c.json({ ticket, ws_url: wsUrl.toString(), room: { id: grant.roomId, kind: grant.kind, owner: grant.owner, repo: grant.repo, display: grant.display } });

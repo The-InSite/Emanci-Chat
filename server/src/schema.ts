@@ -19,5 +19,6 @@ export const ROOM_SCHEMA: string[] = [
   `CREATE INDEX IF NOT EXISTS images_ts ON images(ts)`,
   `CREATE TABLE IF NOT EXISTS prs (number INTEGER PRIMARY KEY, author TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ci_state (id TEXT PRIMARY KEY, state TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS mod_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, actor_id TEXT NOT NULL, actor_login TEXT NOT NULL, action TEXT NOT NULL, target_seq INTEGER, target_id TEXT, target_login TEXT)`,
   `CREATE TABLE IF NOT EXISTS reactions (seq INTEGER NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (seq, user_id, emoji))`,
 ];

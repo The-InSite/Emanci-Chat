@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Moderation: people GitHub lists as maintainers or admins of a repo (or admins of an org) can delete other people's messages. The removal is shown as "removed by moderator <name>" and recorded in a moderation log (90 days). Needs a server deploy and a mod reload; no migration (the log table is created on first use).
+- Tests: `scripts/abuse.mjs` now checks moderation (29 checks).
 
 ## 1.1.0 - 2026-12-14
 Server: deploy with `wrangler deploy`; run `wrangler d1 migrations apply` if you haven't applied `0002_rate_limits.sql`. Mod: restart Herdr or switch layouts once.

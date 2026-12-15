@@ -866,7 +866,7 @@ export default class TeamChat extends View {
     const mine = this.rs.me && m.mentions?.includes(this.rs.me.user_id);
     const md = linkRefs(prepareMarkdown(m.body), this.rs.room?.owner);
     const body = m.deleted
-      ? div().text_size(13).text_color(t.dim).child("message deleted")
+      ? div().text_size(13).text_color(t.dim).child(m.deleted_by ? `message removed by moderator ${m.deleted_by}` : "message deleted")
       : div().text_size(13).text_color(pendingState === "sending" ? t.muted : t.foreground)
           .when(mine, (el) => el.bg(t.selected).rounded(4).px(4))
           .child(this.bodyView(t, m, md));
@@ -905,7 +905,7 @@ export default class TeamChat extends View {
           .child(div().id(`d-${m.client_id}`).text_color(t.muted).cursor_pointer().on_click((_e, cx) => this.discard(m.client_id, cx)).child("Delete")))))
       .when(hovered, (el) => el.child(this.confirmDeleteSeq === m.seq
         ? h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.muted)
-            .child("Delete this message?")
+            .child(m.author.user_id === me ? "Delete this message?" : `Remove ${m.author.login}'s message as a moderator?`)
             .child(div().id(`dy-${m.seq}`).px(8).h(20).rounded(5).items_center().cursor_pointer().bg(t.blocked).text_color("#ffffff").on_click((_e, cx) => this.deleteMessage(m.seq, cx)).child("Delete"))
             .child(div().id(`dn-${m.seq}`).px(8).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.confirmDeleteSeq = null; cx.notify(); }).child("Cancel"))
         : h_flex().gap(2).flex_none().items_start().text_size(11).text_color(t.muted)
@@ -915,7 +915,7 @@ export default class TeamChat extends View {
           .on_click((_e, cx) => { this.pickerSeq = this.pickerSeq === m.seq ? null : m.seq; cx.notify(); }).child("React"))
         .when(canEdit(m, me), (e2) => e2.child(div().id(`re-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
           .on_click((_e, cx) => this.startEdit(m, cx)).child("Edit")))
-        .when(canDelete(m, me), (e2) => e2.child(div().id(`rd-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.blocked))
+        .when(canDelete(m, me, this.rs.me?.mod === true), (e2) => e2.child(div().id(`rd-${m.seq}`).px(6).h(20).rounded(5).items_center().cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.blocked))
           .on_click((_e, cx) => { this.confirmDeleteSeq = m.seq; this.pickerSeq = null; cx.notify(); }).child("Delete")))))
   }
 

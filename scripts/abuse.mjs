@@ -184,5 +184,51 @@ else {
   });
 }
 
+console.log("\n-- moderation");
+{
+  const suffix = Date.now().toString(36);
+  const mod = await api.login("mod-" + suffix);                      // dev logins starting with "mod" are moderators
+  const send = async (c, body) => { const cid = crypto.randomUUID(); c.send({ t: "msg.send", client_id: cid, body }); return (await c.wait((f) => f.t === "msg.new" && f.message.client_id === cid)).message.seq; };
+
+  await step("a moderator is told so in the welcome; other people are not", async () => {
+    const r = room(); const m = await Client.join(api, mod, r), a = await Client.join(api, alice, r);
+    assert.equal(m.welcome.me.mod, true); assert.equal(a.welcome.me.mod, false); m.close(); a.close();
+  });
+  await step("a moderator can delete someone else's message, and everyone sees who did it", async () => {
+    const r = room(); const m = await Client.join(api, mod, r), a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+    const seq = await send(a, "please remove me");
+    m.send({ t: "msg.delete", seq });
+    const seenByB = await b.wait((f) => f.t === "msg.deleted" && f.seq === seq);
+    assert.equal(seenByB.by, mod.user?.login ?? seenByB.by); assert.ok(seenByB.by.startsWith("mod-"), "the broadcast does not name the moderator");
+    m.close(); a.close(); b.close();
+  });
+  await step("an ordinary member cannot delete someone else's message", async () => {
+    const r = room(); const a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+    const seq = await send(a, "mine");
+    b.send({ t: "msg.delete", seq });
+    const e = await b.wait(isErr); assert.equal(e.code, "not_author");
+    a.close(); b.close();
+  });
+  await step("deleting your own message still works and does not claim a moderator did it", async () => {
+    const r = room(); const a = await Client.join(api, alice, r), b = await Client.join(api, bob, r);
+    const seq = await send(a, "mine too");
+    a.send({ t: "msg.delete", seq });
+    const d = await b.wait((f) => f.t === "msg.deleted" && f.seq === seq); assert.equal(d.by, undefined);
+    a.close(); b.close();
+  });
+  await step("a message the moderator removed stays removed for people who join later", async () => {
+    const r = room(); const m = await Client.join(api, mod, r), a = await Client.join(api, alice, r);
+    const seq = await send(a, "secret"); m.send({ t: "msg.delete", seq }); await a.wait((f) => f.t === "msg.deleted");
+    const late = await Client.join(api, bob, r);
+    const row = late.welcome.backlog.find((x) => x.seq === seq);
+    assert.ok(row?.deleted && row.body === "", "deleted message came back with its text");
+    m.close(); a.close(); late.close();
+  });
+  await step("a moderator cannot delete a message that does not exist", async () => {
+    const r = room(); const m = await Client.join(api, mod, r);
+    m.send({ t: "msg.delete", seq: 99999 }); assert.equal((await m.wait(isErr)).code, "invalid_frame"); m.close();
+  });
+}
+
 console.log(`\n${n} passed, ${failed.length} failed`);
 if (failed.length) { console.error("failed:", failed.join(" | ")); process.exit(1); }

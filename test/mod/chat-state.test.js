@@ -220,3 +220,20 @@ test("demoEvents look like real system messages and only some are about me", () 
   const rs = createRoomState(); rs.me = { user_id: "dev:me" };
   assert.equal(evs.filter((e) => showMessage(e, "mine", "dev:me")).length, 4);   // the "Only about me" setting keeps exactly the ones that notify
 });
+
+test("moderators can delete anyone's message; everyone else only their own", () => {
+  const theirs = msg(5);
+  assert.equal(canDelete(theirs, ME.user_id), false);
+  assert.equal(canDelete(theirs, ME.user_id, true), true);
+  assert.equal(canDelete(theirs, ME.user_id, "yes"), false);                              // only a real `true` counts
+  assert.equal(canDelete(msg(6, { deleted: true }), ME.user_id, true), false);            // already gone
+  assert.equal(canDelete(msg(7, { seq: undefined }), ME.user_id, true), false);           // not yet sent
+});
+test("a removal by a moderator is remembered so the timeline can say who did it", () => {
+  const rs = createRoomState(); applyFrame(rs, welcome());
+  applyFrame(rs, { t: "msg.deleted", seq: 2, by: "maria" });
+  const m = rs.messages.find((x) => x.seq === 2);
+  assert.equal(m.deleted, true); assert.equal(m.deleted_by, "maria"); assert.equal(m.body, "");
+  applyFrame(rs, { t: "msg.deleted", seq: 1 });                                            // your own deletion has no "by"
+  assert.equal(rs.messages.find((x) => x.seq === 1).deleted_by, undefined);
+});

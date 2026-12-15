@@ -9,11 +9,13 @@ import { EDIT_WINDOW_MS, TokenBucket, replySnippet, UserLimiter, extractMentions
 export interface TicketClaims {
   jti: string; sub: string; login: string; avatar: string;
   room_id: string; kind: "repo" | "org"; owner: string; repo?: string; auth_at: number;
+  /** GitHub says this person maintains or administers the repo (or admins the org). Re-read on every new ticket. */
+  mod?: boolean;
 }
 
 interface Att {
   uid: string; login: string; avatar: string; authAt: number; connectedAt: number;
-  hello: boolean; status: Status; branch?: string; presenceAt: number;
+  mod: boolean; hello: boolean; status: Status; branch?: string; presenceAt: number;
   reauthDeadline?: number;
 }
 
@@ -79,7 +81,7 @@ export class RoomDO extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     const att: Att = {
       uid: claims.sub, login: claims.login, avatar: claims.avatar, authAt: claims.auth_at,
-      connectedAt: now, hello: false, status: "active", presenceAt: now,
+      connectedAt: now, mod: claims.mod === true, hello: false, status: "active", presenceAt: now,
     };
     server.serializeAttachment(att);
     await this.scheduleAlarm();
@@ -253,7 +255,7 @@ export class RoomDO extends DurableObject<Env> {
     this.send(ws, {
       t: "welcome", v: PROTOCOL_VERSION,
       room: { id: m.room_id, kind: m.kind, owner: m.owner, repo: m.repo },
-      me: { user_id: a.uid, login: a.login, avatar: a.avatar },
+      me: { user_id: a.uid, login: a.login, avatar: a.avatar, mod: a.mod },
       head_seq: head, last_read_seq: me?.last_read_seq ?? 0, members, online: this.onlineList(), backlog: this.rows(rows), gap,
     });
     if (!wasOnline && !pendingLeave && this.presenceOf(a.uid)) this.broadcast({ t: "presence.join", ...this.presenceOf(a.uid) }, ws);
@@ -358,11 +360,19 @@ export class RoomDO extends DurableObject<Env> {
 
   private onDelete(ws: WebSocket, a: Att, f: any) {
     if (this.limited(ws, a.uid, "edit")) return;
-    const r = this.ownMessage(ws, a, f.seq, false); if (!r) return;
-    deleteMessageImages(this.ctx.storage.sql, r.seq, a.uid);                                  // the pictures go with the message
-    this.ctx.storage.sql.exec(`UPDATE messages SET deleted = 1, body = '', ctx = '[]', mentions = '[]' WHERE seq = ?`, r.seq);
-    this.ctx.storage.sql.exec(`DELETE FROM reactions WHERE seq = ?`, r.seq);
-    this.broadcast({ t: "msg.deleted", seq: r.seq });
+    const sql = this.ctx.storage.sql;
+    if (!Number.isInteger(f.seq)) return this.err(ws, "invalid_frame");
+    const r = sql.exec(`SELECT * FROM messages WHERE seq = ?`, f.seq).toArray()[0] as any;
+    if (!r || r.deleted) return this.err(ws, "invalid_frame");
+    const own = r.author_id === a.uid;
+    if (!own && !a.mod) return this.err(ws, "not_author");
+    deleteMessageImages(sql, r.seq, r.author_id);                                             // the pictures go with the message
+    sql.exec(`UPDATE messages SET deleted = 1, body = '', ctx = '[]', mentions = '[]' WHERE seq = ?`, r.seq);
+    sql.exec(`DELETE FROM reactions WHERE seq = ?`, r.seq);
+    if (own) return this.broadcast({ t: "msg.deleted", seq: r.seq });
+    sql.exec(`INSERT INTO mod_log (ts, actor_id, actor_login, action, target_seq, target_id, target_login) VALUES (?, ?, ?, 'delete', ?, ?, ?)`,
+      Date.now(), a.uid, a.login, r.seq, r.author_id, r.author_login);
+    this.broadcast({ t: "msg.deleted", seq: r.seq, by: a.login });                          // everyone can see it was a moderator, and who
   }
 
   async webSocketClose(ws: WebSocket) { await this.onGone(ws); }

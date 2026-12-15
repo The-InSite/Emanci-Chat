@@ -6,7 +6,7 @@ Direction, not promises. Items move when real teams ask for them. Security work 
 
 - **First-run experience.** A room is useful even when you are alone in it: a "what changed since you were away" summary (PRs, reviews, CI) and a clearer empty state.
 - **Browser client** on the same server, so a contributor without Herdr can join from a link. This is the biggest adoption lever, because today only Herdr users can take part.
-- **Moderation.** Remove or mute a member, delete others' messages as a room admin, a report flow. Required before offering open public rooms.
+- **Moderation.** Done: maintainers and admins delete others' messages (logged). Next: mute or remove a member, a report flow. Required before offering open public rooms.
 - **Presence batching.** Joins are announced one by one, so a mass join costs the square of the crowd (150 people is comfortable, 500 is slow). Coalesce them.
 - **Account erasure.** Track which rooms an account used so `DELETE /me` can remove its messages too.
 

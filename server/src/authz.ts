@@ -2,7 +2,7 @@
 import type { ErrorCode } from "./protocol";
 
 export type RoomGrant =
-  | { ok: true; roomId: string; kind: "repo" | "org"; owner: string; repo?: string; display: string }
+  | { ok: true; roomId: string; kind: "repo" | "org"; owner: string; repo?: string; display: string; mod: boolean }
   | { ok: false; code: ErrorCode };
 
 export interface GhResp { status: number; body?: any }
@@ -23,7 +23,8 @@ export function decideRepo(repoResp: GhResp, opts: { orgMember?: boolean; minPub
   else allowed = canWrite || opts.orgMember === true || (opts.minPublic === "pull" && canRead);
   if (!allowed) return { ok: false, code: "not_a_member" };
   const [owner, repo] = String(b.full_name).split("/");
-  return { ok: true, roomId: `repo:${b.id}`, kind: "repo", owner, repo, display: b.full_name };
+  // Moderators are people GitHub itself calls maintainers or admins of the repo.
+  return { ok: true, roomId: `repo:${b.id}`, kind: "repo", owner, repo, display: b.full_name, mod: p.admin === true || p.maintain === true };
 }
 
 /** @param orgResp GET /orgs/{org}; @param memResp GET /user/memberships/orgs/{org} (user token) */
@@ -31,7 +32,7 @@ export function decideOrg(orgResp: GhResp, memResp: GhResp): RoomGrant {
   const o = orgResp.body;
   if (orgResp.status !== 200 || !o || typeof o.id !== "number") return { ok: false, code: "not_a_member" };
   if (memResp.status !== 200 || memResp.body?.state !== "active") return { ok: false, code: "not_a_member" };
-  return { ok: true, roomId: `org:${o.id}`, kind: "org", owner: o.login, display: o.login };
+  return { ok: true, roomId: `org:${o.id}`, kind: "org", owner: o.login, display: o.login, mod: memResp.body?.role === "admin" };
 }
 
 /** Distinguish "App not installed on this owner" from "not a member" for a friendlier message. */

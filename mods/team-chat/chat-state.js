@@ -79,7 +79,7 @@ export function applyFrame(rs, f, now = Date.now()) {
     }
     case "msg.edited": { const m = rs.messages.find((x) => x.seq === f.seq); if (m) { m.body = f.body; m.edited_at = f.edited_at; if (Array.isArray(f.mentions)) m.mentions = f.mentions; } break; }
     case "reaction": { const m = rs.messages.find((x) => x.seq === f.seq); if (m) applyReaction(m, f.user_id, f.emoji, f.on); break; }
-    case "msg.deleted": { const m = rs.messages.find((x) => x.seq === f.seq); if (m) { m.deleted = true; m.body = ""; m.ctx = []; } break; }
+    case "msg.deleted": { const m = rs.messages.find((x) => x.seq === f.seq); if (m) { m.deleted = true; m.body = ""; m.ctx = []; if (typeof f.by === "string") m.deleted_by = f.by; } break; }
     case "presence.join": case "presence.update": rs.online.set(f.user_id, { user_id: f.user_id, login: f.login, avatar: f.avatar, status: f.status, branch: f.branch, since: f.since });
       if (!rs.members.some((m) => m.user_id === f.user_id)) rs.members.push({ user_id: f.user_id, login: f.login, avatar: f.avatar, last_seen: now });
       break;
@@ -200,7 +200,8 @@ export const EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;   // mirrors the server
 export function canEdit(m, meId, now = Date.now()) {
   return Boolean(meId) && m.seq != null && !m.deleted && m.author.user_id === meId && Boolean(m.body) && now - m.ts <= EDIT_WINDOW_MS;
 }
-export const canDelete = (m, meId) => Boolean(meId) && m.seq != null && !m.deleted && m.author.user_id === meId;
+/** Your own messages, or anyone's when the server says you moderate this room (GitHub maintainers and admins). */
+export const canDelete = (m, meId, isMod = false) => Boolean(meId) && m.seq != null && !m.deleted && (m.author.user_id === meId || isMod === true);
 
 /** The newest message the user can still edit, for "press Up to edit the last message". */
 export function lastEditable(messages, meId, now = Date.now()) {
