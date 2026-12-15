@@ -109,8 +109,9 @@ async function githubTokenFor(env: Env, userId: string): Promise<string | null> 
 app.post("/auth/device/start", async (c) => {
   const lim = ipLimit(c, "dstart", 10, 10) ?? await globalLimit(c, "dstart", 20); if (lim) return lim;
   if (!c.env.GH_CLIENT_ID) return c.json({ error: "not_configured" }, 501);
-  const r = await deviceStart(c.env.GH_CLIENT_ID);
-  if (!r.device_code) return c.json({ error: "github_error" }, 502);
+  let r = await deviceStart(c.env.GH_CLIENT_ID).catch(() => ({} as any));
+  if (!r?.device_code) r = await deviceStart(c.env.GH_CLIENT_ID).catch(() => ({} as any));   // GitHub answers an anonymous request from a shared address with an error now and then: one retry
+  if (!r?.device_code) { console.warn("device_start_failed", String(r?.error ?? "no_answer"), String(r?.error_description ?? "").slice(0, 120)); return c.json({ error: "github_error" }, 502); }
   return c.json({ device_code: r.device_code, user_code: r.user_code, verification_uri: r.verification_uri, expires_in: r.expires_in, interval: r.interval });
 });
 
